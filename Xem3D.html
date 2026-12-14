@@ -1,0 +1,26 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Mô hình 3D robot</title>
+<script type="module" src="https://ajax.googleapis.com/ajax/libs/model-viewer/3.4.0/model-viewer.min.js"></script>
+<style>
+  html, body { margin: 0; height: 100%; font-family: Arial, sans-serif; background: #12151b; }
+  header { padding: 12px 16px; background: #0b0d11; color: #e5e7eb; font-size: 16px; border-bottom: 1px solid #2a3040; }
+  model-viewer { width: 100%; height: calc(100% - 44px); background: radial-gradient(ellipse at center, #3a4252 0%, #1b1f27 75%, #12151b 100%); }
+</style>
+</head>
+<body>
+<header>Mô hình 3D robot 6 bậc tự do</header>
+<model-viewer
+  src="Robot.glb"
+  alt="Mô hình 3D robot 6 bậc tự do"
+  camera-controls
+  auto-rotate
+  shadow-intensity="1"
+  exposure="1"
+  touch-action="pan-y">
+</model-viewer>
+</body>
+</html>

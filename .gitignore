@@ -1,0 +1,41 @@
+# PlatformIO / ESP32 build output (cac muc chi tiet hon nam trong Test/.gitignore)
+.pio/
+Test/.pio/
+
+# Claude Code: cau hinh cuc bo, khong chia se
+.claude/settings.local.json
+
+# Windows
+Thumbs.db
+ehthumbs.db
+desktop.ini
+$RECYCLE.BIN/
+
+# Editor / file tam
+*.swp
+*~
+*.tmp
+*.bak
+*.log
+
+# Thu muc nang / sinh ra khi build hoac chay
+node_modules/
+build/
+dist/
+__pycache__/
+*.pyc
+*.elf
+*.map
+
+# File nhay cam: khoa, mat khau, token, thong tin OAuth (vi du Google Client Secret)
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+*.p12
+*.pfx
+credentials.json
+client_secret*.json
+secrets.*
+token.json

@@ -1,0 +1,1349 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Điều khiển cánh tay robot 6 khớp</title>
+<style>
+  :root {
+    --bg: #f3f5f8; --card: #ffffff; --text: #1b2230; --muted: #6b7385; --line: #dfe3ea;
+    --blue: #2563eb; --green: #16a34a; --red: #dc2626; --amber: #b45309;
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; font-family: system-ui, "Segoe UI", sans-serif; background: var(--bg); color: var(--text); font-size: 15px; }
+
+  header { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; padding: 14px 22px; background: var(--card); border-bottom: 1px solid var(--line); }
+  header h1 { font-size: 19px; margin: 0 auto 0 0; }
+
+  .pill { padding: 4px 12px; border-radius: 999px; font-size: 13px; font-weight: 600; background: #eef0f4; color: var(--muted); white-space: nowrap; }
+  .pill.ok { background: #dcfce7; color: #166534; }
+  .pill.lock { background: #dbeafe; color: #1e40af; }
+  .pill.free { background: #fef3c7; color: #92400e; }
+  .pill.busy { background: #fde68a; color: #78350f; }
+
+  button { font: inherit; font-size: 14px; padding: 9px 14px; border-radius: 9px; border: 1px solid var(--line); background: var(--card); color: var(--text); cursor: pointer; }
+  button:hover:not(:disabled) { border-color: var(--blue); }
+  button:disabled { opacity: .45; cursor: not-allowed; }
+  button.primary { background: var(--blue); border-color: var(--blue); color: #fff; font-weight: 600; }
+  button.small { padding: 6px 0; font-size: 13px; font-variant-numeric: tabular-nums; }
+
+  main { max-width: 1240px; margin: 0 auto; padding: 18px; display: grid; grid-template-columns: minmax(0, 1fr) 390px; gap: 16px; align-items: start; }
+  .card { background: var(--card); border: 1px solid var(--line); border-radius: 14px; padding: 16px; }
+  .card h2 { font-size: 16px; margin: 0 0 12px; }
+  .unsupported { display: none; grid-column: 1 / -1; background: #fff4e5; border: 1px solid #f5c27a; padding: 12px; border-radius: 10px; }
+
+  /* Hinh minh hoa */
+  .views { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+  .views figure { margin: 0; }
+  .views svg { width: 100%; height: auto; display: block; background: #fafbfd; border: 1px solid var(--line); border-radius: 10px; }
+  .views figcaption { font-size: 13px; color: var(--muted); text-align: center; margin-top: 4px; }
+  .legend { display: flex; gap: 16px; flex-wrap: wrap; font-size: 13px; color: var(--muted); margin-top: 10px; }
+  .sw { display: inline-block; width: 22px; height: 0; vertical-align: middle; margin-right: 6px; border-top: 4px solid; border-radius: 2px; }
+
+  /* Vi tri dau cong tac */
+  .pose { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; margin-top: 14px; }
+  .pose div { background: #f5f7fa; border-radius: 10px; padding: 10px; text-align: center; }
+  .pose small { display: block; color: var(--muted); font-size: 13px; }
+  .pose b { font-size: 24px; font-variant-numeric: tabular-nums; }
+  .preview { font-size: 13px; color: var(--muted); margin-top: 8px; }
+
+  /* Lenh chung */
+  .actions { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+  .actions .wide { grid-column: 1 / -1; }
+  .hint { font-size: 13px; color: var(--muted); margin: 12px 0 0; line-height: 1.5; }
+
+  /* Tung khop */
+  .joints { display: flex; flex-direction: column; gap: 10px; }
+  .joint { border: 1px solid var(--line); border-radius: 12px; padding: 12px; }
+  .jhead { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; }
+  .jhead b { font-size: 15px; }
+  .jcur { font-size: 22px; font-weight: 700; font-variant-numeric: tabular-nums; }
+  .jinfo { font-size: 12px; color: var(--muted); margin-top: 2px; }
+  .jtarget { display: flex; align-items: center; gap: 10px; margin-top: 10px; }
+  .jtarget input[type=range] { flex: 1; }
+  .jtarget input[type=number] { width: 94px; font: inherit; padding: 6px 8px; border: 1px solid var(--line); border-radius: 8px; font-variant-numeric: tabular-nums; }
+  .jtarget span { font-size: 13px; color: var(--muted); }
+  .jog { display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px; margin-top: 10px; }
+
+  .save-row { display: flex; gap: 8px; }
+  .save-row input { flex: 1; min-width: 0; font: inherit; padding: 8px 10px; border: 1px solid var(--line); border-radius: 9px; }
+  .points { display: flex; flex-direction: column; gap: 8px; margin-top: 12px; max-height: 340px; overflow-y: auto; }
+  .pt { border: 1px solid var(--line); border-radius: 10px; padding: 10px; }
+  .pt b { font-size: 14px; }
+  .pt .jinfo { margin-top: 3px; }
+  .ptbtns { display: grid; grid-template-columns: 1.2fr 1.4fr 0.7fr; gap: 6px; margin-top: 8px; }
+  .ptbtns button { padding: 6px 0; font-size: 13px; }
+
+  .pthead { display: flex; align-items: center; gap: 8px; }
+  .pthead input[type=checkbox] { width: 16px; height: 16px; margin: 0; }
+  .field { display: flex; flex-direction: column; gap: 4px; margin-bottom: 10px; }
+  .field label { font-size: 13px; color: var(--muted); }
+  .field select, .field input { font: inherit; padding: 8px 10px; border: 1px solid var(--line); border-radius: 9px; background: #fff; }
+  .sellist { font-size: 14px; font-weight: 600; color: var(--blue); line-height: 1.5; }
+
+  .invalid { border-color: var(--red) !important; color: var(--red); }
+
+  details { margin-top: 14px; }
+  details summary { cursor: pointer; font-weight: 600; color: var(--muted); }
+  pre { background: #11151c; color: #d7dde8; border-radius: 10px; padding: 10px; height: 220px; overflow-y: auto; font-size: 12.5px; margin: 10px 0 0; white-space: pre-wrap; }
+
+  .view3d { width: 100%; height: 340px; border: 1px solid var(--line); border-radius: 10px; overflow: hidden; background: #f4f6fa; }
+  .view3d canvas { display: block; width: 100%; height: 100%; }
+  @media (max-width: 900px) { main { grid-template-columns: 1fr; } }
+</style>
+</head>
+<body>
+<header>
+  <h1>Điều khiển cánh tay robot 6 khớp</h1>
+  <span id="connPill" class="pill">Chưa kết nối</span>
+  <span id="lockPill" class="pill">Driver: chưa rõ</span>
+  <span id="busyPill" class="pill" style="display:none">Đang chạy…</span>
+  <button id="btnConnect" class="primary">Kết nối cổng COM</button>
+</header>
+
+<main>
+  <div id="unsupported" class="unsupported">
+    Trình duyệt này không hỗ trợ Web Serial. Hãy mở file bằng Google Chrome hoặc Microsoft Edge.
+  </div>
+
+  <!-- COT TRAI: hinh minh hoa, vi tri, lenh chung -->
+  <div>
+    <section class="card">
+      <h2>Hình dạng cánh tay</h2>
+      <div class="views">
+        <figure>
+          <svg id="sideView" viewBox="0 0 360 300" role="img" aria-label="Nhìn từ bên hông"></svg>
+          <figcaption>Nhìn từ bên hông (X–Z)</figcaption>
+        </figure>
+        <figure>
+          <svg id="topView" viewBox="0 0 360 300" role="img" aria-label="Nhìn từ trên xuống"></svg>
+          <figcaption>Nhìn từ trên xuống (X–Y)</figcaption>
+        </figure>
+      </div>
+      <div class="legend">
+        <span><i class="sw" style="border-color:#2563eb"></i>Vị trí hiện tại</span>
+        <span><i class="sw" style="border-color:#9ca3af;border-top-style:dashed"></i>Vị trí sẽ đến (góc đã đặt)</span>
+        <span><i class="sw" style="border-color:#16a34a"></i>Đầu công tác</span>
+      </div>
+
+      <div class="pose">
+        <div><small>X (mm)</small><b id="px">–</b></div>
+        <div><small>Y (mm)</small><b id="py">–</b></div>
+        <div><small>Z (mm)</small><b id="pz">–</b></div>
+      </div>
+      <div id="previewText" class="preview"></div>
+    </section>
+
+    <section class="card" style="margin-top:16px">
+      <h2>Mô hình 3D</h2>
+      <div id="view3d" class="view3d"></div>
+      <p id="glbStatus" class="jinfo">Đang nạp Robot.glb…</p>
+    </section>
+
+    <section class="card" style="margin-top:16px">
+      <h2>Lệnh chung</h2>
+      <div class="actions">
+        <button id="btnLock" class="small" style="padding:10px 0">Khóa driver (giữ vị trí)</button>
+        <button id="btnUnlock" class="small" style="padding:10px 0">Mở khóa (tay tự do)</button>
+        <button id="btnRead" style="padding:10px 0">Đọc lại góc hiện tại</button>
+        <button id="btnZero" style="padding:10px 0">Đặt đây là góc 0</button>
+        <button id="btnHome" class="wide" style="padding:10px 0">Về vị trí 0 (cả 6 khớp)</button>
+        <button id="btnRun" class="primary wide" style="padding:12px 0">Chạy tới góc đã đặt (cả 6 khớp)</button>
+        <button id="btnReset" class="wide" style="padding:10px 0">Hủy đặt, lấy góc hiện tại làm đích</button>
+      </div>
+      <p class="hint">
+        • Muốn chạy: <b>khóa driver</b> trước. Khi mở khóa, tay robot tự do và không chạy được.<br>
+        • Cả 6 khớp chạy <b>cùng lúc</b> và tới đích cùng lúc.<br>
+        • Sau khi tay bị đẩy bằng tay, hãy bấm <b>Đặt đây là góc 0</b> để đồng bộ lại.<br>
+        • Khi đang chạy, các nút bị khóa. Robot không có nút dừng khẩn cấp: hãy đảm bảo vùng làm việc an toàn.
+      </p>
+
+      <details>
+        <summary>Nhật ký (dữ liệu từ ESP32)</summary>
+        <pre id="log"></pre>
+      </details>
+    </section>
+
+    <section class="card" style="margin-top:16px">
+      <h2>Điểm đã lưu</h2>
+      <div class="save-row">
+        <input type="text" id="pointName" placeholder="Tên điểm (tùy chọn)" maxlength="40">
+        <button id="btnSavePoint" class="primary">Lưu vị trí hiện tại</button>
+      </div>
+      <p class="hint">
+        • Chỉ lưu vị trí đã đọc từ ESP32, tức là sau khi tay đã tới đích.<br>
+        • Điểm được lưu trong trình duyệt trên máy này. Nếu đặt lại góc 0, các điểm cũ sẽ không còn đúng.
+      </p>
+      <div id="pointList" class="points"></div>
+    </section>
+
+    <section class="card" style="margin-top:16px">
+      <h2>Quỹ đạo</h2>
+      <div class="field">
+        <label for="trajType">Loại quỹ đạo</label>
+        <select id="trajType"></select>
+      </div>
+      <p class="hint" id="trajHelp"></p>
+      <div class="field">
+        <label for="trajStep">Bước lấy mẫu dọc đường đi (mm)</label>
+        <input type="number" id="trajStep" value="5" min="1" max="50" step="1">
+      </div>
+      <div id="circlePanel" style="display:none">
+        <div class="field">
+          <label for="circPlane">Mặt phẳng hình tròn</label>
+          <select id="circPlane">
+            <option value="XY">XY (nằm ngang)</option>
+            <option value="XZ">XZ (thẳng đứng, trục ngang X)</option>
+            <option value="YZ">YZ (thẳng đứng, trục ngang Y)</option>
+          </select>
+        </div>
+        <div class="field"><label for="circCx">Tâm X (mm)</label><input type="number" id="circCx" value="278" step="1"></div>
+        <div class="field"><label for="circCy">Tâm Y (mm)</label><input type="number" id="circCy" value="14" step="1"></div>
+        <div class="field"><label for="circCz">Tâm Z (mm)</label><input type="number" id="circCz" value="400" step="1"></div>
+        <div class="field"><label for="circR">Bán kính (mm)</label><input type="number" id="circR" value="50" min="1" max="400" step="1"></div>
+        <div class="actions" style="margin:0 0 8px">
+          <button id="btnCircFromTool">Tâm = vị trí hiện tại</button>
+        </div>
+        <p class="hint">Điểm bắt đầu là tâm + bán kính theo trục ngang đầu tiên của mặt phẳng. Tay sẽ đi tới điểm đó trước khi vẽ.</p>
+      </div>
+      <div class="hint" style="margin:0 0 4px">Điểm đã chọn (tick ở "Điểm đã lưu", theo thứ tự tick):</div>
+      <div id="selList" class="sellist">(chưa chọn)</div>
+      <div class="actions" style="margin-top:12px">
+        <button id="btnPreview">Xem trước đường đi</button>
+        <button id="btnTrajRun" class="primary">Chạy quỹ đạo</button>
+        <button id="btnTrajStop">Dừng sau lệnh hiện tại</button>
+        <button id="btnClearSel">Bỏ chọn hết</button>
+      </div>
+      <div id="trajInfo" class="hint"></div>
+      <div id="trajStatus" class="hint"></div>
+      <p class="hint">
+        • Quỹ đạo được tính và kiểm tra trước (giới hạn khớp, tầm với, bước nhảy góc) rồi mới chạy.<br>
+        • Đường trong không gian được tính bằng nghịch đảo động học số. Hướng đầu công tác không được khóa.<br>
+        • Mỗi lệnh chạy xong thì chạy lệnh kế tiếp. Không thể dừng giữa một lệnh đang chạy.
+      </p>
+    </section>
+  </div>
+
+  <!-- COT PHAI: 6 khop -->
+  <section class="card">
+    <h2>6 khớp</h2>
+    <div id="joints" class="joints"></div>
+  </section>
+</main>
+
+<script>
+// ==================================================
+// CAU HINH (khop voi config.h trong firmware)
+// ==================================================
+const MOTOR_STEPS = 200;   // buoc / vong
+const MICROSTEP = 4;       // microstep TB6600
+const JOINTS = [
+  { name: 'Khớp 1', ratio: 8,    min: -170, max: 170 },
+  { name: 'Khớp 2', ratio: 42,   min: -90,  max: 60  },
+  { name: 'Khớp 3', ratio: 9,    min: -60,  max: 225 },
+  { name: 'Khớp 4', ratio: 8,    min: -180, max: 180 },
+  { name: 'Khớp 5', ratio: 5.78, min: -135, max: 135 },
+  { name: 'Khớp 6', ratio: 1,    min: -360, max: 360 },
+];
+const pulsesPerDeg = j => MOTOR_STEPS * MICROSTEP * j.ratio / 360;
+const STEP_HALF_US = 500;  // dong bo voi STEP_HALF_PERIOD_US trong config.h (dung de uoc tinh thoi gian)
+
+// Kich thuoc tay (mm) - DH modified, khop voi kinematics.h
+const L0 = 163.07, L1 = 305.58, L2 = 249.32, L3 = 74.7, D0 = 14;
+const DH_A     = [0, 0, L1, 0, 0, 0];
+const DH_ALPHA = [0, 90, 0, 90, -90, 90];
+const DH_D     = [L0, 0, -D0, L2, 0, 0];
+const DH_OFF   = [0, 90, 0, 0, 0, 0];
+
+// ==================================================
+// DONG HOC THUAN (giong kinematics.cpp)
+// Tra ve cac diem khop (0 = goc de, 1..6 = goc khung i, 7 = dau cong tac) va ma tran xoay
+// ==================================================
+const rad = d => d * Math.PI / 180;
+
+function matMul(A, B) {
+  const C = [[0,0,0,0],[0,0,0,0],[0,0,0,0],[0,0,0,0]];
+  for (let i = 0; i < 4; i++)
+    for (let j = 0; j < 4; j++) {
+      let s = 0;
+      for (let k = 0; k < 4; k++) s += A[i][k] * B[k][j];
+      C[i][j] = s;
+    }
+  return C;
+}
+
+function dhTransform(a, alpha, d, theta) {
+  const ct = Math.cos(theta), st = Math.sin(theta);
+  const ca = Math.cos(alpha), sa = Math.sin(alpha);
+  return [
+    [ct,      -st,     0,   a],
+    [st * ca, ct * ca, -sa, -sa * d],
+    [st * sa, ct * sa, ca,  ca * d],
+    [0, 0, 0, 1],
+  ];
+}
+
+function forwardKinematics(q) {
+  let T = [[1,0,0,0],[0,1,0,0],[0,0,1,0],[0,0,0,1]];
+  const pts = [[0, 0, 0]];
+  const frames = [T];           // frames[k] = ma tran goc de -> khung k (k = 0..6)
+  for (let i = 0; i < 6; i++) {
+    T = matMul(T, dhTransform(DH_A[i], rad(DH_ALPHA[i]), DH_D[i], rad(q[i] + DH_OFF[i])));
+    pts.push([T[0][3], T[1][3], T[2][3]]);
+    frames.push(T);
+  }
+  const tool = [0, 1, 2].map(k => T[k][3] + L3 * T[k][2]);
+  pts.push(tool);
+  const R = [0, 1, 2].map(r => [T[r][0], T[r][1], T[r][2]]);
+  return { pts, tool, R, frames };
+}
+
+// Cau noi cho mo-dun 3D (dat tren window de module doc duoc)
+window.robotFrames = q => forwardKinematics(q).frames;
+window.getPose3D = () => ({ cur: state.cur.slice(), target: state.target.slice() });
+window.DH_L3 = L3;
+
+// ==================================================
+// TOAN HOC QUY DAO (thuan toan hoc, khong dung DOM)
+// ==================================================
+function tool(q) { return forwardKinematics(q).tool; }
+const vsub = (a, b) => [a[0] - b[0], a[1] - b[1], a[2] - b[2]];
+const vadd = (a, b) => [a[0] + b[0], a[1] + b[1], a[2] + b[2]];
+const vscale = (a, s) => [a[0] * s, a[1] * s, a[2] * s];
+const vdot = (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
+const vcross = (a, b) => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
+const vnorm = a => Math.sqrt(vdot(a, a));
+
+// Giai he 3x3 bang khu Gauss (co chon phan tu chinh)
+function solve3(A, b) {
+  const M = A.map((row, i) => [...row, b[i]]);
+  for (let c = 0; c < 3; c++) {
+    let p = c;
+    for (let r = c + 1; r < 3; r++) if (Math.abs(M[r][c]) > Math.abs(M[p][c])) p = r;
+    [M[c], M[p]] = [M[p], M[c]];
+    const d = M[c][c];
+    if (Math.abs(d) < 1e-12) return null;
+    for (let r = 0; r < 3; r++) {
+      if (r === c) continue;
+      const f = M[r][c] / d;
+      for (let k = c; k < 4; k++) M[r][k] -= f * M[c][k];
+    }
+  }
+  return [M[0][3] / M[0][0], M[1][3] / M[1][1], M[2][3] / M[2][2]];
+}
+
+// IK vi tri (3 rang buoc) bang Damped Least Squares, Jacobian tinh so.
+// Tra ve { q, err }: err = sai so vi tri (mm). Goc luon nam trong gioi han khop.
+function solveIK(target, seed) {
+  const q = [...seed];
+  const LAMBDA2 = 1.0;
+  const H = 0.01; // buoc sai phan (do)
+  for (let it = 0; it < 300; it++) {
+    const p = tool(q);
+    const e = vsub(target, p);
+    if (vnorm(e) < 0.05) break;
+
+    // Jacobian 3x6 (mm / do)
+    const J = [[0, 0, 0, 0, 0, 0], [0, 0, 0, 0, 0, 0], [0, 0, 0, 0, 0, 0]];
+    for (let c = 0; c < 6; c++) {
+      const qq = [...q];
+      qq[c] += H;
+      const pp = tool(qq);
+      for (let r = 0; r < 3; r++) J[r][c] = (pp[r] - p[r]) / H;
+    }
+
+    // A = J J^T + lambda^2 I ; y = A^-1 e ; dq = J^T y
+    const A = [[0, 0, 0], [0, 0, 0], [0, 0, 0]];
+    for (let r = 0; r < 3; r++)
+      for (let s = 0; s < 3; s++) {
+        let v = 0;
+        for (let c = 0; c < 6; c++) v += J[r][c] * J[s][c];
+        A[r][s] = v + (r === s ? LAMBDA2 : 0);
+      }
+    const y = solve3(A, e);
+    if (!y) break;
+
+    for (let c = 0; c < 6; c++) {
+      let dq = 0;
+      for (let r = 0; r < 3; r++) dq += J[r][c] * y[r];
+      dq = Math.max(-3, Math.min(3, dq)); // gioi han buoc moi vong
+      q[c] = Math.max(JOINTS[c].min, Math.min(JOINTS[c].max, q[c] + dq));
+    }
+  }
+  return { q, err: vnorm(vsub(target, tool(q))) };
+}
+
+// Mau duong thang / da giac: cac diem P[] noi tiep, moi doan lay mau theo buoc `step` (mm)
+function polylineSamples(P, closed, step) {
+  const out = [];
+  const n = P.length;
+  const segs = closed ? n : n - 1;
+  for (let s = 0; s < segs; s++) {
+    const A = P[s], B = P[(s + 1) % n];
+    const m = Math.max(1, Math.ceil(vnorm(vsub(B, A)) / step));
+    for (let k = 0; k < m; k++) out.push(vadd(A, vscale(vsub(B, A), k / m)));
+  }
+  out.push(closed ? P[0] : P[n - 1]);
+  return out;
+}
+
+// Duong tron di qua 3 diem (tam duong tron ngoai tiep trong khong gian), bat dau tai diem 1
+function circleSamples(P, step) {
+  const [P1, P2, P3] = P;
+  const a = vsub(P2, P1), b = vsub(P3, P1);
+  const n = vcross(a, b), nn = vdot(n, n);
+  if (nn < 1e-6) throw new Error('3 điểm thẳng hàng, không tạo được hình tròn');
+  const t1 = vsub(vscale(b, vdot(a, a)), vscale(a, vdot(b, b)));
+  const c = vadd(P1, vscale(vcross(t1, n), 1 / (2 * nn)));
+  const r0 = vsub(P1, c);
+  const R = vnorm(r0);
+  const u = vscale(r0, 1 / R);
+  const v = vcross(vscale(n, 1 / Math.sqrt(nn)), u);
+  const N = Math.max(24, Math.ceil(2 * Math.PI * R / step));
+  const out = [];
+  for (let i = 0; i <= N; i++) {
+    const th = 2 * Math.PI * i / N;
+    out.push(vadd(c, vadd(vscale(u, R * Math.cos(th)), vscale(v, R * Math.sin(th)))));
+  }
+  return out;
+}
+
+// ==================================================
+// TRANG THAI
+// ==================================================
+const state = {
+  cur: [0, 0, 0, 0, 0, 0],    // goc hien tai (do), doc tu ESP32
+  target: [0, 0, 0, 0, 0, 0], // goc da dat (do)
+  targetSet: false,           // da co goc hien tai de lam dich mac dinh chua
+  locked: null,               // true = khoa, false = mo khoa, null = chua ro
+  busy: false,                // dang cho ESP32 xong lenh
+  connected: false,
+  curKnown: false,            // da doc duoc goc hien tai tu ESP32 chua
+  points: [],                 // cac diem da luu (nap tu localStorage khi khoi dong)
+  sel: [],                    // id cac diem duoc tick chon cho quy dao, theo thu tu tick
+  plan: null,                 // quy dao da tinh: { label, qs, path, seconds }
+};
+
+// Trang thai chay quy dao
+const run = { active: false, stop: false, error: null, resolve: null };
+
+let port = null, writer = null, reader = null;
+const enc = new TextEncoder();
+
+// ==================================================
+// PHAN TU GIAO DIEN
+// ==================================================
+const $ = id => document.getElementById(id);
+const logEl = $('log');
+const btnConnect = $('btnConnect');
+
+// ==================================================
+// TAO 6 THE KHOP
+// ==================================================
+const jointEls = JOINTS.map((j, i) => {
+  const card = document.createElement('div');
+  card.className = 'joint';
+  const resolution = (1 / pulsesPerDeg(j)).toFixed(3);
+  card.innerHTML = `
+    <div class="jhead">
+      <b>${j.name}</b>
+      <span class="jcur" id="cur${i}">–</span>
+    </div>
+    <div class="jinfo">Hộp số 1:${j.ratio} · độ phân giải ${resolution}° · giới hạn ${j.min}° … ${j.max}°</div>
+    <div class="jtarget">
+      <input type="range" id="rng${i}" min="${j.min}" max="${j.max}" step="0.1">
+      <input type="number" id="num${i}" min="${j.min}" max="${j.max}" step="0.1">
+      <span>°</span>
+    </div>
+    <div class="jog">
+      <button class="small" data-d="-10">−10°</button>
+      <button class="small" data-d="-1">−1°</button>
+      <button class="small" data-d="1">+1°</button>
+      <button class="small" data-d="10">+10°</button>
+    </div>`;
+  $('joints').appendChild(card);
+
+  const rng = card.querySelector(`#rng${i}`);
+  const num = card.querySelector(`#num${i}`);
+
+  // Dong bo thanh truot va o so
+  rng.addEventListener('input', () => setTarget(i, rng.value));
+  num.addEventListener('input', () => setTarget(i, num.value));
+
+  // Nut jog: gui lenh M<n> <do> tuong doi
+  card.querySelectorAll('[data-d]').forEach(b => {
+    b.onclick = () => jog(i, parseFloat(b.dataset.d));
+  });
+
+  return { card, rng, num, cur: card.querySelector(`#cur${i}`) };
+});
+
+function setTarget(i, value) {
+  const v = parseFloat(value);
+  const el = jointEls[i];
+  if (!isFinite(v) || v < JOINTS[i].min || v > JOINTS[i].max) {
+    el.num.classList.toggle('invalid', value !== '');
+    return;
+  }
+  el.num.classList.remove('invalid');
+  state.target[i] = v;
+  refresh();
+}
+
+// ==================================================
+// NHAT KY
+// ==================================================
+function log(text) {
+  logEl.textContent += text;
+  if (logEl.textContent.length > 20000) logEl.textContent = logEl.textContent.slice(-15000);
+  logEl.scrollTop = logEl.scrollHeight;
+}
+
+// ==================================================
+// GUI LENH
+// ==================================================
+let busyTimer = null;
+
+async function send(line, isMotion) {
+  if (!writer) { log('! Chưa kết nối\n'); return false; }
+  if (state.busy) { log('! ESP32 đang thực hiện lệnh trước, vui lòng chờ\n'); return false; }
+
+  state.busy = true;
+  clearTimeout(busyTimer);
+  // An toan: neu ESP32 khong tra loi, mo lai nut sau 60 giay
+  busyTimer = setTimeout(() => {
+    state.busy = false;
+    log('! Hết thời gian chờ ESP32\n');
+    if (run.resolve) {
+      run.error = 'quá 60 giây không có phản hồi';
+      const r = run.resolve;
+      run.resolve = null;
+      r();
+    }
+    refresh();
+  }, 60000);
+
+  log('> ' + line + '\n');
+  await writer.write(enc.encode(line + '\n'));
+  refresh();
+  return true;
+}
+
+function runTarget() {
+  const bad = JOINTS.findIndex((j, i) => state.target[i] < j.min || state.target[i] > j.max);
+  if (bad >= 0) { log(`! Góc ${JOINTS[bad].name} ngoài giới hạn\n`); return; }
+  const line = 'J ' + state.target.map(v => v.toFixed(2)).join(' ');
+  send(line, true);
+}
+
+function jog(i, d) {
+  const next = state.cur[i] + d;
+  if (next < JOINTS[i].min || next > JOINTS[i].max) {
+    log(`! ${JOINTS[i].name} sẽ vượt giới hạn, không gửi lệnh\n`);
+    return;
+  }
+  send(`M${i + 1} ${d}`, true);
+}
+
+// ==================================================
+// DOC DU LIEU TU ESP32
+// ==================================================
+let rxBuf = '';
+
+function onText(text) {
+  rxBuf += text;
+  let idx;
+  while ((idx = rxBuf.indexOf('\n')) >= 0) {
+    const line = rxBuf.slice(0, idx).replace(/\r$/, '');
+    rxBuf = rxBuf.slice(idx + 1);
+    handleLine(line);
+  }
+}
+
+function handleLine(line) {
+  log(line + '\n');
+
+  // "Goc khop (do): q1=.. q2=.. ..."
+  if (line.includes('Goc khop (do):')) {
+    const re = /q(\d)=(-?[\d.]+)/g;
+    const q = [...state.cur];
+    let m;
+    while ((m = re.exec(line))) q[parseInt(m[1], 10) - 1] = parseFloat(m[2]);
+    state.cur = q;
+    state.curKnown = true;
+    if (!state.targetSet) {
+      state.target = [...q];
+      state.targetSet = true;
+    }
+  }
+
+  // Loi tu firmware: quy dao dung lai
+  if (line.includes('Huy lenh') || line.includes('ngoai gioi han') || line.includes('Hay khoa') ||
+      line.includes('khong hop le') || line.includes('Can dung 6')) {
+    run.error = line;
+  }
+
+  if (line.includes('>>> LOCK')) state.locked = true;
+  if (line.includes('>>> UNLOCK')) state.locked = false;
+
+  // ESP32 in dong nay sau moi lenh: lenh da xong
+  if (line.startsWith('Nhap lenh tiep theo')) {
+    state.busy = false;
+    clearTimeout(busyTimer);
+    if (run.resolve) {
+      const r = run.resolve;
+      run.resolve = null;
+      r();
+    }
+  }
+
+  refresh();
+}
+
+async function readLoop() {
+  const decoder = new TextDecoder();
+  try {
+    while (true) {
+      const { value, done } = await reader.read();
+      if (done) break;
+      onText(decoder.decode(value, { stream: true }));
+    }
+  } catch (e) {
+    log('\n! Lỗi đọc: ' + e.message + '\n');
+  }
+}
+
+// ==================================================
+// KET NOI
+// ==================================================
+async function connect() {
+  port = await navigator.serial.requestPort();
+  await port.open({ baudRate: 115200 });
+  // Giu ESP32 o che do chay binh thuong (khong reset / vao boot)
+  try { await port.setSignals({ dataTerminalReady: false, requestToSend: false }); } catch (e) {}
+  writer = port.writable.getWriter();
+  reader = port.readable.getReader();
+  state.connected = true;
+  state.busy = false;
+  log('--- Đã kết nối ---\n');
+  readLoop();
+  refresh();
+  // Mo cong co the reset ESP32 (khoi dong ~1-2 s): cho board san sang roi moi gui lenh dau.
+  // Neu gui ngay, lenh bi mat va nut bi khoa cho den het 60 s.
+  await new Promise(r => setTimeout(r, 1500));
+  if (!state.connected) return;
+  // Doc goc hien tai ngay khi ket noi
+  send('P', false);
+}
+
+async function disconnect() {
+  try { if (reader) { await reader.cancel(); reader.releaseLock(); } } catch (e) {}
+  try { if (writer) writer.releaseLock(); } catch (e) {}
+  try { if (port) await port.close(); } catch (e) {}
+  port = writer = reader = null;
+  state.connected = false;
+  state.busy = false;
+  state.locked = null;
+  state.targetSet = false;
+  state.curKnown = false;
+  clearTimeout(busyTimer);
+  if (run.resolve) {
+    run.error = 'mất kết nối';
+    run.stop = true;
+    const r = run.resolve;
+    run.resolve = null;
+    r();
+  }
+  log('--- Đã ngắt kết nối ---\n');
+  refresh();
+}
+
+btnConnect.onclick = async () => {
+  try { port ? await disconnect() : await connect(); }
+  catch (e) {
+    log('! ' + e.message + '\n(Đóng Serial Monitor của PlatformIO nếu cổng đang bị chiếm)\n');
+    await disconnect();
+  }
+};
+
+// ==================================================
+// NUT LENH CHUNG
+// ==================================================
+$('btnLock').onclick = () => send('L', false);
+$('btnUnlock').onclick = () => send('U', false);
+$('btnRead').onclick = () => send('P', false);
+$('btnZero').onclick = () => {
+  if (confirm('Đặt vị trí hiện tại của tay robot làm góc 0 (cả 6 khớp)?')) send('Z', false);
+};
+$('btnHome').onclick = () => {
+  state.target = [0, 0, 0, 0, 0, 0];
+  refresh();
+  send('J 0 0 0 0 0 0', true);
+};
+$('btnRun').onclick = runTarget;
+$('btnReset').onclick = () => {
+  state.target = [...state.cur];
+  refresh();
+};
+
+// ==================================================
+// DIEM DA LUU (luu trong localStorage cua trinh duyet)
+// ==================================================
+const POINTS_KEY = 'canhtay.points.v1';
+
+function loadPoints() {
+  try {
+    const arr = JSON.parse(localStorage.getItem(POINTS_KEY) || '[]');
+    return Array.isArray(arr)
+      ? arr.filter(p => p && typeof p.name === 'string' && Array.isArray(p.q) && p.q.length === 6)
+            .map(p => ({ ...p, id: p.id || newId() }))
+      : [];
+  } catch (e) {
+    return [];
+  }
+}
+
+function persistPoints() {
+  try { localStorage.setItem(POINTS_KEY, JSON.stringify(state.points)); }
+  catch (e) { log('! Không lưu được điểm: ' + e.message + '\n'); }
+}
+
+// Luu goc hien tai (da doc tu ESP32, tuc la tay da toi noi)
+function saveCurrentPoint() {
+  if (!state.curKnown) {
+    log('! Chưa đọc được góc hiện tại. Hãy bấm "Đọc lại góc hiện tại" trước.\n');
+    return;
+  }
+  const name = $('pointName').value.trim() || `Điểm ${state.points.length + 1}`;
+  state.points.push({
+    id: newId(),
+    name,
+    q: state.cur.map(v => Math.round(v * 100) / 100),
+    time: new Date().toLocaleString('vi-VN'),
+  });
+  $('pointName').value = '';
+  persistPoints();
+  renderPoints();
+  log(`--- Đã lưu điểm "${name}"\n`);
+}
+
+function setTargetFromPoint(idx) {
+  state.target = [...state.points[idx].q];
+  refresh();
+}
+
+function runPoint(idx) {
+  setTargetFromPoint(idx);
+  runTarget();
+}
+
+function deletePoint(idx) {
+  const p = state.points[idx];
+  if (!confirm(`Xóa điểm "${p.name}"?`)) return;
+  state.points.splice(idx, 1);
+  state.sel = state.sel.filter(id => id !== p.id);
+  state.plan = null;
+  persistPoints();
+  renderPoints();
+}
+
+function makeButton(text, onClick, cls) {
+  const b = document.createElement('button');
+  b.textContent = text;
+  b.className = cls || '';
+  b.onclick = onClick;
+  return b;
+}
+
+function renderPoints() {
+  const box = $('pointList');
+  box.textContent = '';
+
+  if (!state.points.length) {
+    const p = document.createElement('p');
+    p.className = 'hint';
+    p.textContent = 'Chưa có điểm nào.';
+    box.appendChild(p);
+  }
+
+  state.points.forEach((p, idx) => {
+    const tool = forwardKinematics(p.q).tool;
+
+    const row = document.createElement('div');
+    row.className = 'pt';
+
+    const title = document.createElement('b');
+    title.textContent = `${idx + 1}. ${p.name}`;
+
+    const chk = document.createElement('input');
+    chk.type = 'checkbox';
+    chk.className = 'selchk';
+    chk.checked = state.sel.includes(p.id);
+    chk.onchange = () => toggleSel(p.id);
+    const ord = state.sel.indexOf(p.id);
+    if (ord >= 0) title.textContent += `  [#${ord + 1}]`;
+    const head = document.createElement('div');
+    head.className = 'pthead';
+    head.append(chk, title);
+
+    const angles = document.createElement('div');
+    angles.className = 'jinfo';
+    angles.textContent = p.q.map((v, i) => `K${i + 1} ${fmt(v)}°`).join(' · ');
+
+    const pos = document.createElement('div');
+    pos.className = 'jinfo';
+    pos.textContent = `X ${fmt(tool[0])} · Y ${fmt(tool[1])} · Z ${fmt(tool[2])} mm` + (p.time ? ` · ${p.time}` : '');
+
+    const btns = document.createElement('div');
+    btns.className = 'ptbtns';
+    btns.append(
+      makeButton('Chạy tới', () => runPoint(idx), 'primary ptrun'),
+      makeButton('Đặt làm đích', () => setTargetFromPoint(idx)),
+      makeButton('Xóa', () => deletePoint(idx)),
+    );
+
+    row.append(head, angles, pos, btns);
+    box.appendChild(row);
+  });
+
+  refresh();
+}
+
+$('btnSavePoint').onclick = saveCurrentPoint;
+$('pointName').addEventListener('keydown', e => { if (e.key === 'Enter') saveCurrentPoint(); });
+
+// ==================================================
+// QUY DAO: chon, tinh truoc, roi chay lan luot tung lenh J
+// ==================================================
+const TRAJ = {
+  p2p:    { name: 'Điểm → điểm (nối khớp)', min: 2, max: 20,
+            help: 'Đi lần lượt qua các điểm đã chọn. Mỗi đoạn đi thẳng trong không gian khớp (cả 6 khớp cùng đi đều).' },
+  line:   { name: 'Đường thẳng (2 điểm)', min: 2, max: 2,
+            help: 'Đầu công tác đi thẳng từ điểm 1 đến điểm 2 trong không gian.' },
+  tri:    { name: 'Tam giác (3 điểm)', min: 3, max: 3,
+            help: 'Đi qua 3 điểm theo thứ tự tick, rồi quay về điểm 1.' },
+  rect:   { name: 'Chữ nhật (4 điểm)', min: 4, max: 4,
+            help: 'Tick 4 góc theo thứ tự đi quanh hình (các góc kề nhau), rồi quay về điểm 1.' },
+  circleC: { name: 'Hình tròn (tâm + bán kính)', min: 0, max: 0, param: true,
+            help: 'Nhập tâm, bán kính và mặt phẳng ở khung bên dưới (không cần tick điểm). Bấm "Tâm = vị trí hiện tại" để lấy tâm từ tay robot.' },
+  circle: { name: 'Hình tròn (3 điểm trên đường tròn)', min: 3, max: 3,
+            help: 'Đường tròn đi qua 3 điểm đã tick, bắt đầu từ điểm 1.' },
+  poly:   { name: 'Đa giác kín (3–12 điểm)', min: 3, max: 12,
+            help: 'Đi lần lượt qua các điểm đã tick rồi quay về điểm 1.' },
+};
+
+function newId() {
+  return 'p' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
+}
+
+function selectedPoints() {
+  return state.sel.map(id => state.points.find(p => p.id === id)).filter(Boolean);
+}
+
+function toggleSel(id) {
+  const k = state.sel.indexOf(id);
+  if (k >= 0) state.sel.splice(k, 1);
+  else state.sel.push(id);
+  state.plan = null;
+  renderPoints();
+}
+
+// Thoi gian uoc tinh: moi lenh J chay mat max(so xung) x 2 x STEP_HALF_US
+function estimateSeconds(qs) {
+  let prev = [...state.cur], t = 0;
+  for (const q of qs) {
+    let m = 0;
+    for (let i = 0; i < 6; i++) m = Math.max(m, Math.abs(q[i] - prev[i]) * pulsesPerDeg(JOINTS[i]));
+    t += m * 2 * STEP_HALF_US / 1e6;
+    prev = q;
+  }
+  return t;
+}
+
+// Tinh quy dao: tra ve { label, qs, path, seconds } hoac nem loi (tieng Viet)
+function buildPlan() {
+  const key = $('trajType').value;
+  const spec = TRAJ[key];
+  const pts = selectedPoints();
+  if (!spec.param && (pts.length < spec.min || pts.length > spec.max)) {
+    const need = spec.min === spec.max ? `${spec.min}` : `${spec.min}–${spec.max}`;
+    throw new Error(`Loại này cần ${need} điểm, đang chọn ${pts.length}`);
+  }
+  const step = parseFloat($('trajStep').value);
+  if (!(step >= 1 && step <= 50)) throw new Error('Bước lấy mẫu phải trong khoảng 1–50 mm');
+
+  let qs, path;
+  if (key === 'p2p') {
+    // Dung cac goc da luu; xem truoc duong di bang cach lay mau trong khong gian khop
+    qs = pts.map(p => [...p.q]);
+    path = [];
+    let prev = [...state.cur];
+    for (const q of qs) {
+      for (let k = 1; k <= 20; k++) path.push(tool(prev.map((v, i) => v + (q[i] - v) * k / 20)));
+      prev = q;
+    }
+  } else {
+    let samples;
+    if (spec.param) {
+      samples = paramCircleSamples(step);
+    } else {
+      const xyz = pts.map(p => tool(p.q));
+      samples = spec.circle ? circleSamples(xyz, step) : polylineSamples(xyz, !!spec.closed, step);
+    }
+    qs = [];
+    let seed = [...state.cur];
+    for (let k = 0; k < samples.length; k++) {
+      const r = solveIK(samples[k], seed);
+      if (r.err > 0.5) {
+        throw new Error(`Không tới được điểm thứ ${k + 1} của quỹ đạo (ngoài tầm với hoặc gần kỳ dị)`);
+      }
+      if (qs.length) {
+        const prevQ = qs[qs.length - 1];
+        const jump = Math.max(...r.q.map((v, i) => Math.abs(v - prevQ[i])));
+        if (jump > 10) {
+          throw new Error(`Bước nhảy góc ${jump.toFixed(1)}° ở điểm ${k + 1}; hãy giảm bước lấy mẫu hoặc đổi điểm`);
+        }
+      }
+      qs.push(r.q);
+      seed = r.q;
+    }
+    path = samples;
+  }
+
+  return { label: spec.name, qs, path, seconds: estimateSeconds(qs) };
+}
+
+// Mat phang hinh tron: u, v la 2 truc ngang (don vi)
+const PLANE_BASIS = {
+  XY: { u: [1, 0, 0], v: [0, 1, 0] },
+  XZ: { u: [1, 0, 0], v: [0, 0, 1] },
+  YZ: { u: [0, 1, 0], v: [0, 0, 1] },
+};
+
+// Lay mau duong tron tam c, ban kinh R trong mat phang (u, v); diem cuoi trung diem dau
+function circleFromCenter(c, u, v, R, step) {
+  const N = Math.max(24, Math.ceil(2 * Math.PI * R / step));
+  const out = [];
+  for (let i = 0; i <= N; i++) {
+    const th = 2 * Math.PI * i / N;
+    out.push(vadd(c, vadd(vscale(u, R * Math.cos(th)), vscale(v, R * Math.sin(th)))));
+  }
+  return out;
+}
+
+// Doc tam, ban kinh, mat phang tu cac o nhap roi lay mau
+function paramCircleSamples(step) {
+  const num = id => parseFloat($(id).value);
+  const c = [num('circCx'), num('circCy'), num('circCz')];
+  const R = num('circR');
+  if (c.some(v => !isFinite(v))) throw new Error('Tâm phải là số');
+  if (!(R > 0 && R <= 400)) throw new Error('Bán kính phải trong khoảng 0–400 mm');
+  const b = PLANE_BASIS[$('circPlane').value];
+  return circleFromCenter(c, b.u, b.v, R, step);
+}
+
+function previewTraj() {
+  try {
+    state.plan = buildPlan();
+    log(`--- Xem trước: ${state.plan.label}, ${state.plan.qs.length} lệnh, ~${state.plan.seconds.toFixed(1)} s\n`);
+  } catch (e) {
+    state.plan = null;
+    log('! ' + e.message + '\n');
+  }
+  refresh();
+}
+
+// Gui 1 lenh J va cho ESP32 in "Nhap lenh tiep theo" (tuc la da xong)
+function moveAndWait(line) {
+  return new Promise(resolve => {
+    run.resolve = () => resolve(true);
+    send(line, true).then(ok => {
+      if (!ok) {
+        run.resolve = null;
+        resolve(false);
+      }
+    });
+  });
+}
+
+async function runTraj() {
+  if (run.active) return;
+  if (!state.connected) { log('! Chưa kết nối\n'); return; }
+  if (state.locked !== true) { log('! Hãy bấm "Khóa driver" trước khi chạy quỹ đạo\n'); return; }
+  if (!state.plan) {
+    try { state.plan = buildPlan(); }
+    catch (e) { log('! ' + e.message + '\n'); return; }
+  }
+
+  const plan = state.plan;
+  const n = plan.qs.length;
+  run.active = true;
+  run.stop = false;
+  run.error = null;
+  log(`--- Bắt đầu: ${plan.label}, ${n} lệnh, ~${plan.seconds.toFixed(1)} s\n`);
+  refresh();
+
+  let done = 0;
+  for (const q of plan.qs) {
+    if (run.stop) break;
+    run.error = null;
+    setTrajStatus(`Đang chạy lệnh ${done + 1}/${n}…`);
+    const ok = await moveAndWait('J ' + q.map(v => v.toFixed(2)).join(' '));
+    if (!ok || run.error) {
+      log(`! Dừng quỹ đạo: ${run.error || 'không gửi được lệnh'}\n`);
+      break;
+    }
+    done++;
+  }
+
+  run.active = false;
+  if (run.error) setTrajStatus(`Lỗi sau ${done}/${n} lệnh, xem nhật ký`);
+  else if (run.stop) setTrajStatus(`Đã dừng sau ${done}/${n} lệnh`);
+  else setTrajStatus(`Hoàn thành ${done}/${n} lệnh`);
+  log(`--- Kết thúc quỹ đạo (${done}/${n})\n`);
+  refresh();
+}
+
+function setTrajStatus(text) {
+  $('trajStatus').textContent = text;
+}
+
+// Cap nhat phan quy dao (goi tu refresh)
+function refreshTrajUI() {
+  const key = $('trajType').value;
+  const spec = TRAJ[key];
+  const pts = selectedPoints();
+  const countOk = spec.param || (pts.length >= spec.min && pts.length <= spec.max);
+  const connected = state.connected;
+  $('circlePanel').style.display = spec.param ? 'block' : 'none';
+  const busy = state.busy;
+
+  $('trajHelp').textContent = spec.help;
+  $('selList').textContent = pts.length
+    ? pts.map((p, i) => `${i + 1}. ${p.name}`).join('  →  ')
+    : '(chưa chọn)';
+  $('trajInfo').textContent = state.plan
+    ? `${state.plan.label}: ${state.plan.qs.length} lệnh · ~${state.plan.seconds.toFixed(1)} giây`
+    : (countOk ? '' : `Cần ${spec.min === spec.max ? spec.min : spec.min + '–' + spec.max} điểm để chạy loại này`);
+
+  $('btnPreview').disabled = run.active || !countOk;
+  $('btnTrajRun').disabled = !connected || busy || run.active || state.locked !== true || !countOk;
+  $('btnTrajStop').disabled = !run.active;
+  $('btnClearSel').disabled = run.active || !state.sel.length;
+  $('trajType').disabled = run.active;
+  $('trajStep').disabled = run.active;
+  ['circPlane', 'circCx', 'circCy', 'circCz', 'circR', 'btnCircFromTool'].forEach(id => $(id).disabled = run.active);
+  document.querySelectorAll('.selchk').forEach(c => c.disabled = run.active);
+}
+
+// Thiet lap ban dau cho phan quy dao
+(function initTraj() {
+  const sel = $('trajType');
+  Object.entries(TRAJ).forEach(([k, v]) => {
+    const o = document.createElement('option');
+    o.value = k;
+    o.textContent = v.name;
+    sel.appendChild(o);
+  });
+  sel.onchange = () => { state.plan = null; refresh(); };
+  $('trajStep').onchange = () => { state.plan = null; refresh(); };
+  $('btnPreview').onclick = previewTraj;
+  $('btnTrajRun').onclick = runTraj;
+  $('btnTrajStop').onclick = () => {
+    if (!run.active) return;
+    run.stop = true;
+    log('--- Sẽ dừng sau lệnh hiện tại\n');
+    refresh();
+  };
+  ['circPlane', 'circCx', 'circCy', 'circCz', 'circR'].forEach(id => {
+    $(id).addEventListener('input', () => { state.plan = null; refresh(); });
+  });
+  $('btnCircFromTool').onclick = () => {
+    if (!state.curKnown) { log('! Chưa đọc được góc hiện tại. Hãy bấm "Đọc lại góc hiện tại" trước.\n'); return; }
+    const t = tool(state.cur);
+    $('circCx').value = Math.round(t[0] * 10) / 10;
+    $('circCy').value = Math.round(t[1] * 10) / 10;
+    $('circCz').value = Math.round(t[2] * 10) / 10;
+    state.plan = null;
+    refresh();
+  };
+  $('btnClearSel').onclick = () => {
+    state.sel = [];
+    state.plan = null;
+    renderPoints();
+  };
+})();
+
+// ==================================================
+// VE HINH
+// ==================================================
+// Gioi han khung nhin (mm) co dinh de hinh khong nhay khi di chuyen
+const VIEWS = {
+  sideView: { u: 0, v: 2, uMin: -650, uMax: 650, vMin: -80, vMax: 820, uName: 'X', vName: 'Z' },
+  topView:  { u: 0, v: 1, uMin: -650, uMax: 650, vMin: -650, vMax: 650, uName: 'X', vName: 'Y' },
+};
+const W = 360, H = 300, PAD = 18;
+
+function makeMap(view) {
+  const s = Math.min((W - 2 * PAD) / (view.uMax - view.uMin), (H - 2 * PAD) / (view.vMax - view.vMin));
+  const ox = (W - (view.uMax - view.uMin) * s) / 2;
+  const oy = (H - (view.vMax - view.vMin) * s) / 2;
+  return (p) => [
+    ox + (p[view.u] - view.uMin) * s,
+    H - (oy + (p[view.v] - view.vMin) * s),
+  ];
+}
+
+function polyline(points, toXY, attrs) {
+  const d = points.map(p => toXY(p).map(n => n.toFixed(1)).join(',')).join(' ');
+  return `<polyline points="${d}" fill="none" ${attrs}/>`;
+}
+
+function drawView(id, curFk, tgtFk, pathXYZ) {
+  const view = VIEWS[id];
+  const toXY = makeMap(view);
+  const [ox, oy] = toXY([0, 0, 0]);
+  let s = '';
+
+  // Duong goc (0,0)
+  s += `<line x1="0" y1="${oy.toFixed(1)}" x2="${W}" y2="${oy.toFixed(1)}" stroke="#d5dbe5" stroke-dasharray="4 4"/>`;
+  s += `<line x1="${ox.toFixed(1)}" y1="0" x2="${ox.toFixed(1)}" y2="${H}" stroke="#d5dbe5" stroke-dasharray="4 4"/>`;
+
+  // Vi tri se den (neu khac vi tri hien tai)
+  if (tgtFk) {
+    s += polyline(tgtFk.pts, toXY, 'stroke="#9ca3af" stroke-width="4" stroke-dasharray="7 5" stroke-linecap="round" stroke-linejoin="round"');
+    tgtFk.pts.slice(1, 7).forEach(p => {
+      const [x, y] = toXY(p);
+      s += `<circle cx="${x.toFixed(1)}" cy="${y.toFixed(1)}" r="3.5" fill="#9ca3af"/>`;
+    });
+  }
+
+  // Quy dao da tinh (cam)
+  if (pathXYZ && pathXYZ.length > 1) {
+    s += polyline(pathXYZ, toXY, 'stroke="#f97316" stroke-width="3" stroke-dasharray="2 4" stroke-linecap="round"');
+  }
+
+  // Canh tay hien tai
+  s += polyline(curFk.pts.slice(0, 7), toXY, 'stroke="#2563eb" stroke-width="7" stroke-linecap="round" stroke-linejoin="round"');
+  curFk.pts.slice(1, 7).forEach(p => {
+    const [x, y] = toXY(p);
+    s += `<circle cx="${x.toFixed(1)}" cy="${y.toFixed(1)}" r="5" fill="#fff" stroke="#1e3a8a" stroke-width="2"/>`;
+  });
+
+  // Dau cong tac
+  const [tx, ty] = toXY(curFk.tool);
+  const [bx, by] = toXY(curFk.pts[6]);
+  s += `<line x1="${bx.toFixed(1)}" y1="${by.toFixed(1)}" x2="${tx.toFixed(1)}" y2="${ty.toFixed(1)}" stroke="#16a34a" stroke-width="4" stroke-linecap="round"/>`;
+  s += `<circle cx="${tx.toFixed(1)}" cy="${ty.toFixed(1)}" r="6" fill="#16a34a"/>`;
+
+  // De (goc) va ten truc
+  s += `<rect x="${(ox - 10).toFixed(1)}" y="${oy.toFixed(1)}" width="20" height="6" fill="#4b5563"/>`;
+  s += `<text x="${W - 8}" y="${H - 8}" text-anchor="end" font-size="12" fill="#6b7385">${view.uName} →</text>`;
+  s += `<text x="8" y="16" font-size="12" fill="#6b7385">↑ ${view.vName}</text>`;
+
+  document.getElementById(id).innerHTML = s;
+}
+
+// ==================================================
+// LAM MOI GIAO DIEN
+// ==================================================
+function fmt(n) { return (Math.round(n * 10) / 10).toFixed(1); }
+
+function refresh() {
+  const connected = state.connected;
+  const busy = state.busy;
+  const motionBlocked = !connected || busy || state.locked === false || run.active;
+
+  // Trang thai ket noi / driver / ban
+  const connPill = $('connPill');
+  connPill.textContent = connected ? 'Đã kết nối' : 'Chưa kết nối';
+  connPill.className = 'pill' + (connected ? ' ok' : '');
+  btnConnect.textContent = connected ? 'Ngắt kết nối' : 'Kết nối cổng COM';
+
+  const lockPill = $('lockPill');
+  if (state.locked === true) { lockPill.textContent = 'Driver: KHÓA (giữ vị trí)'; lockPill.className = 'pill lock'; }
+  else if (state.locked === false) { lockPill.textContent = 'Driver: MỞ (tay tự do)'; lockPill.className = 'pill free'; }
+  else { lockPill.textContent = 'Driver: chưa rõ'; lockPill.className = 'pill'; }
+
+  $('busyPill').style.display = busy ? 'inline-block' : 'none';
+
+  // Nut bam
+  ['btnLock', 'btnUnlock', 'btnRead', 'btnZero', 'btnHome', 'btnReset'].forEach(id => {
+    $(id).disabled = !connected || busy || run.active;
+  });
+  $('btnRun').disabled = motionBlocked;
+  $('btnHome').disabled = motionBlocked;
+  $('btnRead').disabled = !connected || busy || run.active;
+  $('btnSavePoint').disabled = !connected || busy || run.active;
+  refreshTrajUI();
+  document.querySelectorAll('.ptrun').forEach(b => b.disabled = motionBlocked);
+
+  // Cac khop
+  const tgtFk = forwardKinematics(state.target);
+  const curFk = forwardKinematics(state.cur);
+  const diff = state.target.some((v, i) => Math.abs(v - state.cur[i]) > 0.05);
+
+  jointEls.forEach((el, i) => {
+    el.cur.textContent = fmt(state.cur[i]) + '°';
+    if (document.activeElement !== el.rng) el.rng.value = state.target[i];
+    if (document.activeElement !== el.num) {
+      el.num.value = Number(state.target[i].toFixed(2));
+      el.num.classList.remove('invalid');
+    }
+    el.card.querySelectorAll('[data-d]').forEach(b => b.disabled = motionBlocked);
+  });
+
+  // Vi tri dau cong tac
+  $('px').textContent = fmt(curFk.tool[0]);
+  $('py').textContent = fmt(curFk.tool[1]);
+  $('pz').textContent = fmt(curFk.tool[2]);
+
+  $('previewText').textContent = diff
+    ? `Khi chạy tới góc đã đặt, đầu công tác sẽ ở: X=${fmt(tgtFk.tool[0])}, Y=${fmt(tgtFk.tool[1])}, Z=${fmt(tgtFk.tool[2])} mm`
+    : 'Góc đã đặt trùng với vị trí hiện tại.';
+
+  const path = state.plan ? state.plan.path : null;
+  drawView('sideView', curFk, diff ? tgtFk : null, path);
+  drawView('topView', curFk, diff ? tgtFk : null, path);
+  window.update3D?.();
+}
+
+// ==================================================
+// KHOI DONG
+// ==================================================
+if (!('serial' in navigator)) {
+  $('unsupported').style.display = 'block';
+  btnConnect.disabled = true;
+}
+state.points = loadPoints();
+renderPoints();
+refresh();
+</script>
+
+<script type="importmap">
+{ "imports": {
+    "three": "https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js",
+    "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/"
+} }
+</script>
+<script type="module">
+// ==================================================
+// MO HINH 3D tu Robot.glb (Three.js). Hinh dong theo goc khop hien tai (window.getPose3D).
+// Quy uoc: GLB dung met, truc Y len (glTF) -> doi sang mm, truc Z len (he robot), scale 1000.
+// Node trong GLB -> khau: Base = de (co dinh); J2..J5, 'orbit J6' -> khau 2..6.
+// ==================================================
+import * as THREE from 'three';
+import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+
+const GLB_SLOT = { 'Base': 0, 'J2': 2, 'J3': 3, 'J4': 4, 'J5': 5, 'orbit J6': 6 };
+const statusEl = document.getElementById('glbStatus');
+
+const toM4 = T => new THREE.Matrix4().set(
+  T[0][0], T[0][1], T[0][2], T[0][3],
+  T[1][0], T[1][1], T[1][2], T[1][3],
+  T[2][0], T[2][1], T[2][2], T[2][3],
+  T[3][0], T[3][1], T[3][2], T[3][3]);
+
+// ---- Scene ----
+const holder = document.getElementById('view3d');
+const renderer = new THREE.WebGLRenderer({ antialias: true });
+renderer.setPixelRatio(window.devicePixelRatio);
+holder.appendChild(renderer.domElement);
+const scene = new THREE.Scene();
+scene.background = new THREE.Color(0xf4f6fa);
+const camera = new THREE.PerspectiveCamera(40, 1, 1, 5000);
+camera.up.set(0, 0, 1);
+camera.position.set(950, -950, 650);
+const controls = new OrbitControls(camera, renderer.domElement);
+controls.target.set(0, 0, 300);
+controls.update();
+scene.add(new THREE.AmbientLight(0xffffff, 0.7));
+const sun = new THREE.DirectionalLight(0xffffff, 0.8);
+sun.position.set(500, -500, 900);
+scene.add(sun);
+const grid = new THREE.GridHelper(1000, 20, 0xc0c8d6, 0xe2e6ee);
+grid.rotation.x = Math.PI / 2;
+scene.add(grid);
+scene.add(new THREE.AxesHelper(150));
+
+const toolMark = new THREE.Mesh(
+  new THREE.SphereGeometry(8, 16, 12),
+  new THREE.MeshStandardMaterial({ color: 0x16a34a, roughness: 0.5 }));
+scene.add(toolMark);
+
+function resize() {
+  const w = holder.clientWidth, h = holder.clientHeight;
+  if (!w || !h) return;
+  renderer.setSize(w, h, false);
+  camera.aspect = w / h;
+  camera.updateProjectionMatrix();
+}
+new ResizeObserver(resize).observe(holder);
+
+// ---- 7 nhom: nhom k chua hinh hoc cua khau k; ma tran = T_k(q) * inv(T_k(0)) ----
+const slots = Array.from({ length: 7 }, () => {
+  const g = new THREE.Group();
+  g.matrixAutoUpdate = false;
+  scene.add(g);
+  return g;
+});
+const frame0Inv = window.robotFrames([0, 0, 0, 0, 0, 0]).map(T => toM4(T).invert());
+
+// ---- Nap Robot.glb ----
+new GLTFLoader().loadAsync('Robot.glb').then(gltf => {
+  const root = new THREE.Group();
+  root.rotation.x = Math.PI / 2;
+  root.scale.setScalar(1000);
+  root.add(gltf.scene);
+  scene.add(root);
+  root.updateMatrixWorld(true);
+  // Node co nhieu primitive la Group mang ten node, mesh that nam ben trong: lay toan bo mesh con
+  const found = new Set();
+  const done = new Set();
+  root.traverse(obj => {
+    if (done.has(obj) || !(obj.name in GLB_SLOT)) return;
+    const k = GLB_SLOT[obj.name];
+    obj.traverse(m => {
+      done.add(m);
+      if (!m.isMesh) return;
+      // Hinh hoc da o vi tri zero (q = 0) trong he toa do robot: bake vao geometry
+      const geo = m.geometry.clone().applyMatrix4(m.matrixWorld);
+      slots[k].add(new THREE.Mesh(geo, m.material.clone()));
+    });
+    found.add(obj.name);
+  });
+  scene.remove(root);
+  statusEl.textContent = `Đã nạp Robot.glb (${[...found].join(', ')}). Khâu 1 chưa có node riêng trong file.`;
+  update3D();
+}).catch(err => {
+  statusEl.textContent = 'Không nạp được Robot.glb: ' + err.message + ' (mở trang qua máy chủ cục bộ, không mở trực tiếp file)';
+});
+
+// ---- Cap nhat hinh theo goc hien tai ----
+function update3D() {
+  const pose = window.getPose3D ? window.getPose3D() : null;
+  if (!pose) return;
+  const frames = window.robotFrames(pose.cur).map(toM4);
+  slots.forEach((g, k) => {
+    if (k === 0) return;   // de co dinh
+    g.matrix.copy(frames[k].clone().multiply(frame0Inv[k]));
+    g.matrixWorldNeedsUpdate = true;
+  });
+  // Diem cong tac = p6 + L3 * z6 (cot 3 la vi tri, cot 2 la truc z; Matrix4 luu theo cot)
+  const e = frames[6].elements, L3 = window.DH_L3;
+  toolMark.position.set(e[12] + L3 * e[8], e[13] + L3 * e[9], e[14] + L3 * e[10]);
+}
+window.update3D = update3D;
+
+function animate() {
+  controls.update();
+  renderer.render(scene, camera);
+  requestAnimationFrame(animate);
+}
+resize();
+animate();
+update3D();
+</script>
+</body>
+</html>

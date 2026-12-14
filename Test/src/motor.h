@@ -2,28 +2,42 @@
 #define MOTOR_H
 
 #include <Arduino.h>
+#include "config.h"
 
 // ==================================================
-// DIEU KHIEN 6 DONG CO (chan trong config.h)
-// Dong co dung index 0..NUM_MOTORS-1 (tuong ung M1..M6)
+// DIEU KHIEN 6 KHOP (chan, hop so trong config.h)
+// Khop dung index 0..NUM_MOTORS-1 (tuong ung khop 1..6)
+// Vi tri luu theo so xung (long) de khong bi troi goc
 // ENA dung chung cho ca 6 driver: khoa / mo khoa tac dong het
 // ==================================================
 
-// Khoi tao chan cua tat ca dong co, khoa driver
+// Khoi tao chan, khoa driver, dat vi tri hien tai = 0
 void initMotors();
 
-// Chon chieu quay cho dong co idx (true = THUAN, false = NGUOC)
-void setDirection(int idx, bool forward);
-
-// Khoa / mo khoa (ENA chung cho ca 6 dong co)
+// Khoa / mo khoa (ENA chung)
 void lockMotors();
 void unlockMotors();
+bool isLocked();
 
-// Quay dong co idx theo so vong, theo chieu da chon
-void rotateMotor(int idx, float revolutions);
+// Dat vi tri hien tai lam goc 0 (khong quay)
+void setZeroPose();
 
-// Xu ly lenh cho dong co idx: T / N / L / U / <so vong>
-// (cmd da trim, viet hoa)
-void handleMotorCommand(int idx, const String &cmd);
+// Goc hien tai cua 6 khop (do)
+void getJointAnglesDeg(double qDeg[NUM_MOTORS]);
+
+// Quay 6 khop den goc qDeg (do), ca 6 khop cung ket thuc cung luc
+// Goc da duoc kiem tra gioi han truoc khi goi
+// Tra ve false neu driver dang mo khoa
+bool moveToJointAnglesDeg(const double qDeg[NUM_MOTORS]);
+
+// Chay quy dao lien tuc: qDeg[k] = goc diem k (do), dtMs[k] = thoi gian doan tu diem k-1 toi k (ms).
+// Khong dung giua cac diem. Tra ve true neu chay het; false neu bi dung bang lenh S
+// hoac chua khoa driver. donePts = so diem da toi.
+bool runTrajectoryDeg(double qDeg[][NUM_MOTORS], const double dtMs[], int n, int &donePts);
+
+// Che do tay cam (lenh JG): chay theo van toc. Nhan dong "V v1 .. v6" (deg/s, co dau) lien tuc,
+// S hoac X de thoat. Neu khong co V moi trong 300 ms thi dung het khop (van o che do nay).
+// Tra ve false neu driver dang mo khoa. Goc khop duoc cap nhat theo tung xung.
+bool runJogMode();
 
 #endif

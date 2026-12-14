@@ -1,0 +1,1781 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Điều khiển tay robot 6 bậc - Động học thuận / nghịch</title>
+<style>
+  :root { --bg:#0b1016; --panel:#131a24; --panel2:#18212d; --line:#263245; --ink:#e6edf3; --muted:#8b98a9;
+          --accent:#1fa2ff; --ok:#22c55e; --warn:#f5a524; --bad:#ff5c5c; --estop:#c62828; }
+  * { box-sizing:border-box; }
+  html, body { margin:0; width:100%; height:100%; overflow:hidden; background:var(--bg); }
+  #hmi { position:absolute; left:0; top:0; width:1920px; height:1080px; transform-origin:0 0;
+         display:grid; grid-template-rows:60px 1fr 84px; background:var(--bg); color:var(--ink);
+         font-family:"Segoe UI", system-ui, sans-serif; font-size:16px; }
+
+  header { display:flex; align-items:center; gap:14px; padding:0 18px; background:#0a0f15; border-bottom:1px solid var(--line); }
+  header h1 { font-size:20px; margin:0 auto 0 0; font-weight:600; }
+  .pill { padding:6px 14px; border-radius:999px; background:#202a38; color:var(--muted); font-size:15px; font-weight:600; white-space:nowrap; }
+  .pill.on { background:rgba(34,197,94,.18); color:var(--ok); }
+  .pill.lock { background:rgba(31,162,255,.18); color:var(--accent); }
+  .pill.free { background:rgba(245,165,36,.18); color:var(--warn); }
+
+  .screens { position:relative; min-height:0; overflow:hidden; }
+  .screen { display:none; position:absolute; inset:0; padding:12px; }
+  .screen.active { display:block; }
+
+  /* Man hinh 1: menu */
+  .menu { height:100%; display:flex; flex-direction:column; align-items:center; justify-content:center; text-align:center; gap:30px; }
+  .menu-tag { letter-spacing:8px; color:var(--accent); font-weight:700; font-size:20px; }
+  .menu-title { font-size:46px; line-height:1.25; margin:0; max-width:1500px; font-weight:700; }
+  .menu-meta { display:grid; grid-template-columns:1.4fr 1fr; gap:24px; background:var(--panel); border:1px solid var(--line);
+               border-radius:16px; padding:26px 44px; min-width:1000px; text-align:left; }
+  .menu-meta span { display:block; color:var(--muted); font-size:15px; text-transform:uppercase; letter-spacing:2px; margin-bottom:8px; }
+  .menu-meta b { display:block; font-size:25px; margin:4px 0; font-weight:600; }
+
+  /* Man hinh 2: dieu khien */
+  .s2 { height:100%; display:grid; grid-template-columns:560px 1fr 560px; gap:12px; min-height:0; }
+  .col { display:flex; flex-direction:column; gap:12px; min-height:0; overflow-y:auto; padding-right:4px; }
+  .col > section { flex-shrink:0; }
+  section { background:var(--panel); border:1px solid var(--line); border-radius:12px; padding:14px; }
+  section h2 { font-size:18px; margin:0 0 10px; color:#fff; font-weight:600; }
+  .pnl-3d { height:420px; display:flex; flex-direction:column; }
+  .pnl-3d h2 { margin-bottom:8px; }
+  #view3d { position:relative; flex:1; min-height:0; border-radius:9px; overflow:hidden; border:1px solid var(--line); background:#0d1218; }
+  #view3d canvas { display:block; width:100%; height:100%; }
+  .hint { color:var(--muted); font-size:14px; margin:0 0 8px; line-height:1.45; }
+
+  /* Man hinh 3: do thi */
+  .s3 { height:100%; display:grid; grid-template-columns:540px 1fr; gap:12px; min-height:0; }
+  .s3-left { display:flex; flex-direction:column; gap:12px; min-height:0; }
+  .pnl-traj { flex:0 1 auto; min-height:0; overflow-y:auto; }
+  .pnl-log { flex:1; min-height:0; display:flex; flex-direction:column; }
+  .pnl-log pre { flex:1; min-height:0; margin:0; }
+  .s3-right { display:grid; grid-template-columns:repeat(3, 1fr); grid-template-rows:1fr 1fr; gap:12px; min-height:0; }
+  .chart { display:flex; flex-direction:column; min-height:0; }
+  .chart h2 { font-size:16px; }
+  .chart canvas { flex:1 1 0; min-height:0; width:100%; height:0; object-fit:contain; border:1px solid var(--line); border-radius:8px; background:#fafbfd; }
+
+  /* Thanh dieu huong duoi */
+  .bar { display:grid; grid-template-columns:1fr 1.2fr 1fr 1.6fr; gap:10px; padding:12px; background:#0a0f15; border-top:1px solid var(--line); }
+  .bar button { min-height:58px; font-size:18px; font-weight:700; letter-spacing:.5px; }
+  .bar button.active { background:var(--accent); border-color:var(--accent); color:#04121f; }
+  .bar .estop { background:var(--estop); border-color:#ff5c5c; color:#fff; font-size:22px; font-weight:800; }
+  .bar .estop:hover { filter:brightness(1.15); }
+
+  /* Thanh phan chung */
+  button { font:inherit; font-size:15px; min-height:42px; padding:6px 14px; border-radius:9px; border:1px solid #334158; background:#1d2734; color:var(--ink); cursor:pointer; }
+  button:hover:not(:disabled) { border-color:var(--accent); }
+  button.primary { background:var(--accent); border-color:var(--accent); color:#04121f; font-weight:700; }
+  button.danger { color:var(--bad); }
+  button:disabled { opacity:.4; cursor:not-allowed; }
+  button.small { min-height:34px; padding:4px 10px; font-size:14px; }
+  .big { min-height:64px !important; padding:12px 44px !important; font-size:22px !important; }
+  .btns { display:flex; gap:8px; flex-wrap:wrap; margin-top:8px; }
+  table { width:100%; border-collapse:collapse; }
+  td, th { padding:4px; text-align:left; vertical-align:middle; }
+  th { font-size:13px; color:var(--muted); font-weight:500; border-bottom:1px solid var(--line); }
+  input[type=number], input[type=text] { width:96px; min-height:38px; padding:4px 8px; border:1px solid #334158; border-radius:8px; font:inherit; background:var(--panel2); color:var(--ink); }
+  select { font:inherit; min-height:38px; padding:4px 8px; border:1px solid #334158; border-radius:8px; background:var(--panel2); color:var(--ink); }
+  input[type=number].invalid { border-color:var(--bad); background:#2a1416; }
+  input[type=range] { width:100%; accent-color:var(--accent); }
+  .lim { color:var(--muted); font-size:13px; white-space:nowrap; }
+  .readout { display:grid; grid-template-columns:auto 1fr; gap:6px 12px; font-family:Consolas, monospace; font-size:15px; margin-top:8px; }
+  .readout span { color:var(--muted); font-family:"Segoe UI", sans-serif; }
+  .result { margin-top:8px; padding:10px; border-radius:9px; background:var(--panel2); border:1px solid var(--line); font-family:Consolas, monospace; font-size:14px; min-height:44px; white-space:pre-wrap; }
+  .result.ok { border-color:rgba(34,197,94,.5); color:#bff3d0; }
+  .result.err { border-color:rgba(255,92,92,.5); color:#ffc2c2; }
+  .row { display:flex; gap:8px; align-items:center; flex-wrap:wrap; }
+  .row label { color:var(--muted); font-size:14px; }
+  .err-text { color:var(--bad); font-size:14px; min-height:18px; margin-top:6px; }
+  .wsleg { font-size:13px; color:var(--muted); margin:6px 0 0; }
+  #log { font-family:Consolas, monospace; font-size:14px; background:#070b10; color:#cfe3ff; border-radius:9px; padding:10px; overflow:auto; white-space:pre-wrap; margin:0; border:1px solid var(--line); }
+  #jointRows td:first-child { white-space:nowrap; }
+  #ikSolWrap table { font-size:13px; }
+  #ikSolWrap td, #ikSolWrap th { white-space:nowrap; }
+  .pv-tag { position:absolute; left:10px; top:10px; padding:5px 12px; border-radius:8px; font-size:14px; font-weight:700; background:rgba(24,33,45,.85); color:var(--muted); pointer-events:none; }
+  .pv-tag.on { background:var(--warn); color:#241600; }
+  .result.pv { border-color:var(--warn); color:#ffe0ac; }
+  details.bu { margin-top:12px; border-top:1px solid var(--line); padding-top:10px; }
+  details.bu summary { cursor:pointer; font-weight:600; color:var(--muted); margin-bottom:8px; }
+</style>
+</head>
+<body>
+<div id="hmi">
+  <header>
+    <h1>Điều khiển tay robot 6 bậc</h1>
+    <span id="pillConn" class="pill">Chưa kết nối</span>
+    <span id="pillLock" class="pill">Trạng thái khóa: ?</span>
+    <button id="btnConnect" class="primary">Kết nối cổng COM</button>
+  </header>
+
+  <div class="screens">
+    <div id="scr1" class="screen active">
+      <div class="menu">
+        <div class="menu-tag">ĐỀ TÀI</div>
+        <h1 class="menu-title">Điều khiển tay robot 6 bậc: động học thuận (FK) và nghịch (IK)</h1>
+        <div class="menu-meta">
+          <div><span>Sinh viên thực hiện</span><b>Phùng Anh Tuấn</b><b>Nguyễn Lê Thanh Trọng</b></div>
+          <div><span>Giáo viên hướng dẫn</span><b>Trần Đức Thiện</b></div>
+        </div>
+        <button class="primary big" data-go="scr2">BẮT ĐẦU ĐIỀU KHIỂN ▶</button>
+      </div>
+    </div>
+
+    <div id="scr2" class="screen">
+      <div class="s2">
+        <div class="col">
+          <section>
+    <h2>Động học thuận (FK)</h2>
+    <table>
+      <thead><tr><th>Khớp</th><th>Góc (°)</th><th></th><th>Giới hạn</th><th>Hiện tại</th></tr></thead>
+      <tbody id="jointRows"></tbody>
+    </table>
+    <div class="row" style="margin-top:8px">
+      <label>Tốc độ tối đa (%)</label><input type="number" id="fkPct" min="1" max="100" step="1" value="100">
+      <span class="lim" id="fkCap" style="white-space:normal; flex:1"></span>
+    </div>
+    <div class="btns">
+      <button id="btnFkPreview">▶ Xem trước 3D</button>
+      <button id="btnSendJ" class="primary">Gửi J (quay tới góc đã nhập)</button>
+      <button id="btnHome">Về góc 0</button>
+      <button id="btnCopyCur">Lấy góc hiện tại của robot</button>
+    </div>
+    <div class="readout" id="fkReadout">
+      <span>Công cụ X, Y, Z (mm)</span><b id="fkPos">–</b>
+      <span>Roll (quanh X)</span><b id="fkRoll">–</b>
+      <span>Pitch (quanh Y)</span><b id="fkPitch">–</b>
+      <span>Yaw (quanh Z)</span><b id="fkYaw">–</b>
+    </div>
+    <p class="wsleg" id="fkNote"></p>
+    <div class="err-text" id="fkErr"></div>
+  </section>
+          <section>
+    <h2>Điểm đã lưu</h2>
+    <div class="row">
+      <label>Tên điểm</label><input type="text" id="svName" placeholder="(để trống: tự đặt)" style="width:180px">
+      <button id="btnSvSave" class="primary">Lưu điểm</button>
+    </div>
+    <div style="overflow-x:auto; margin-top:8px"><table id="svTable"></table></div>
+    <div class="err-text" id="svErr"></div>
+    <p class="wsleg" id="svMsg">Lưu 6 góc đang có ở bảng FK phía trên.</p>
+  </section>
+        </div>
+        <div class="col">
+          <section class="pnl-3d">
+          <h2>Mô hình 3D (Robot.glb)</h2>
+          <div id="view3d"><span id="pvTag" class="pv-tag">Tư thế robot</span></div>
+          <p id="glbStatus" class="hint">Đang nạp Robot.glb…</p>
+        </section>
+          <section>
+    <h2>Xem trước trên mô hình 3D</h2>
+    <div class="result" id="pvInfo" style="margin-top:0"></div>
+    <div class="btns">
+      <button id="btnPvPlay">▶ Chạy thử trên mô hình</button>
+      <button id="btnPvSend" class="primary">Gửi xuống robot</button>
+      <button id="btnPvCancel">Hủy xem trước</button>
+    </div>
+  </section>
+          <section>
+    <h2>Điều khiển chung</h2>
+    <div class="btns">
+      <button id="btnRead">Đọc P (góc + vị trí)</button>
+      <button id="btnLock">Khóa (L)</button>
+      <button id="btnUnlock">Mở khóa (U)</button>
+      <button id="btnZero" class="danger">Đặt góc 0 (Z)</button>
+    </div>
+    <div class="readout" id="fwReadout">
+      <span>Góc đọc từ robot</span><b id="fwAngles">–</b>
+      <span>Vị trí từ firmware</span><b id="fwPos">–</b>
+      <span>Sai lệch FK (JS − firmware)</span><b id="fwDiff">–</b>
+    </div>
+    <div class="err-text" id="cmdErr"></div>
+  <details class="bu"><summary>Bù sai số vị trí (chỉnh tay từng khớp)</summary>
+    <div class="row">
+      <label>Khớp</label>
+      <select id="cpJoint"></select>
+      <label>Góc hiện tại</label><b id="cpCur">–</b>
+    </div>
+    <div class="btns">
+      <button data-cp="-5">−5°</button>
+      <button data-cp="5">+5°</button>
+      <button data-cp="-10">−10°</button>
+      <button data-cp="10">+10°</button>
+    </div>
+    <div class="row" style="margin-top:8px">
+      <label>Giá trị khác (°)</label><input type="number" id="cpCustom" min="0" step="0.1" value="2">
+      <button id="cpCustomMinus">−2°</button>
+      <button id="cpCustomPlus">+2°</button>
+    </div>
+    <div class="result" id="cpMsg">Chưa bù.</div>
+  </details></section>
+        </div>
+        <div class="col">
+          <section>
+    <h2>Động học nghịch (IK)</h2>
+    <div class="row">
+      <label>X</label><input type="number" id="ikX" step="1" value="324.02">
+      <label>Y</label><input type="number" id="ikY" step="1" value="14">
+      <label>Z</label><input type="number" id="ikZ" step="1" value="468.65">
+    </div>
+    <div class="row" style="margin-top:8px">
+      <label>Roll (°)</label><input type="number" id="ikRoll" step="0.1" value="180">
+      <label>Pitch (°)</label><input type="number" id="ikPitch" step="0.1" value="0">
+      <label>Yaw (°)</label><input type="number" id="ikYaw" step="0.1" value="0">
+    </div>
+    <div class="btns">
+      <button id="btnIkFromFk">Lấy từ tư thế FK hiện tại</button>
+      <button id="btnIkCalc">Tính nghiệm</button>
+      <button id="btnIkPreview" disabled>▶ Xem trước 3D</button>
+      <button id="btnIkSend" class="primary" disabled>Gửi nghiệm đã chọn</button>
+    </div>
+    <div class="result" id="ikResult">Chưa tính.</div>
+    <div id="ikSolWrap" style="margin-top:10px; overflow-x:auto"></div>
+  </section>
+          <section>
+    <h2>Điều khiển bằng tay cầm</h2>
+    <div class="hint" style="line-height:1.8">
+      Cần trái ← → : Khớp 1 &nbsp;|&nbsp; Cần trái ↑ ↓ : Khớp 2 &nbsp;|&nbsp; Cần phải ↑ ↓ : Khớp 3 &nbsp;|&nbsp; Cần phải ← → : Khớp 4<br>
+      LT/RT : Khớp 5 (RT tăng, LT giảm) &nbsp;|&nbsp; D-pad ← → : Khớp 6 &nbsp;|&nbsp; Giữ RB : cho phép chuyển động
+    </div>
+    <div class="row">
+      <label>Tốc độ tối đa (%)</label><input type="number" id="jgPct" min="1" max="100" step="1" value="30">
+      <span class="lim" id="jgCap"></span>
+    </div>
+    <div class="btns">
+      <button id="btnJogStart" class="primary">Bật tay cầm (JG)</button>
+      <button id="btnJogStop" class="danger" disabled>Tắt (S)</button>
+    </div>
+    <div class="readout" id="jgReadout">
+      <span>Trạng thái tay cầm</span><b id="jgPad">Chưa thấy tay cầm</b>
+      <span>Vận tốc gửi (°/s, K1…K6)</span><b id="jgVel">–</b>
+    </div>
+    <div class="err-text" id="jgErr"></div>
+  </section>
+        </div>
+      </div>
+    </div>
+
+    <div id="scr3" class="screen">
+      <div class="s3">
+        <div class="s3-left">
+          <section class="pnl-traj">
+    <h2>Quy hoạch quỹ đạo</h2>
+    <div class="row">
+      <label>Loại quỹ đạo</label>
+      <select id="tjType">
+        <option value="p2">2 điểm: A → B → A</option>
+        <option value="p3">3 điểm: A → B → C → A</option>
+        <option value="circle">Đường tròn</option>
+      </select>
+      <label id="tjHLabel">Thời gian mỗi đoạn (s)</label><input type="number" id="tjH" min="0.1" step="0.5" value="2">
+      <label>Số lần lặp</label><input type="number" id="tjLaps" min="1" max="10" step="1" value="2">
+      <label id="tjNLabel">Số điểm mẫu mỗi đoạn</label><input type="number" id="tjN" min="4" max="100" step="1" value="30">
+      <span id="tjCircleOpts">
+        <label>Bán kính (mm)</label><input type="number" id="tjR" min="1" step="1" value="30">
+        <label title="Chia vòng tròn thành n cung, robot dừng ở cuối mỗi cung (n_point trong PDF)">Số cung n</label><input type="number" id="tjArcs" min="1" max="50" step="1" value="1">
+      </span>
+    </div>
+    <div style="overflow-x:auto; margin-top:8px"><table id="tjTable"></table></div>
+    <div class="btns">
+      <button id="btnTjPlan">Tính quỹ đạo</button>
+      <button id="btnTjSim" disabled>Mô phỏng</button>
+      <button id="btnTjRun" class="primary" disabled>Chạy robot</button>
+      <button id="btnTjStop" class="danger" disabled>Dừng</button>
+    </div>
+    <div class="result" id="tjResult">Chưa tính.</div>
+    </section>
+          <section class="pnl-log">
+    <h2>Lịch sử (nhật ký serial)</h2>
+    <pre id="log"></pre>
+  </section>
+        </div>
+        <div class="s3-right">
+<section class="chart"><h2>Góc khớp theo thời gian (°)</h2><canvas id="tjQt" width="520" height="320"></canvas></section>
+<section class="chart"><h2>Vị trí công cụ theo thời gian (mm)</h2><canvas id="tjPt" width="520" height="320"></canvas></section>
+<section class="chart"><h2>Không gian làm việc (X, Y)</h2><canvas id="wsXY" width="420" height="420"></canvas></section>
+<section class="chart"><h2>Quỹ đạo nhìn từ trên (X, Y)</h2><canvas id="tjXY" width="520" height="320"></canvas></section>
+<section class="chart"><h2>Quỹ đạo nhìn ngang (X, Z)</h2><canvas id="tjXZ" width="520" height="320"></canvas></section>
+<section class="chart"><h2>Không gian làm việc (ρ, Z)</h2><canvas id="wsRZ" width="420" height="420"></canvas><p class="wsleg" id="wsInfo"></p></section>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <nav class="bar">
+    <button data-go="scr1" class="active">MENU</button>
+    <button data-go="scr2">ĐIỀU KHIỂN</button>
+    <button data-go="scr3">ĐỒ THỊ</button>
+    <button id="btnEstop" class="estop">DỪNG KHẨN CẤP</button>
+  </nav>
+</div>
+
+<script>
+
+const NUM = 6;
+const JOINTS = [
+  { name: 'Khớp 1', min: -170, max: 170, ratio: 8 },
+  { name: 'Khớp 2', min: -90,  max: 60,  ratio: 42 },
+  { name: 'Khớp 3', min: -60,  max: 225, ratio: 9 },
+  { name: 'Khớp 4', min: -180, max: 180, ratio: 8 },
+  { name: 'Khớp 5', min: -135, max: 135, ratio: 5.78 },
+  { name: 'Khớp 6', min: -360, max: 360, ratio: 1 },
+];
+const L0 = 163.07, L1 = 305.58, L2 = 249.32, L3 = 74.7, D0 = 14;
+const DH_A     = [0, 0, L1, 0, 0, 0];
+const DH_ALPHA = [0, 90, 0, 90, -90, 90];
+const DH_D     = [L0, 0, -D0, L2, 0, 0];
+const DH_OFF   = [0, 90, 0, 0, 0, 0];
+const RAD = Math.PI / 180;
+
+function matMul4(A, B) {
+  const C = [[0,0,0,0],[0,0,0,0],[0,0,0,0],[0,0,0,0]];
+  for (let i = 0; i < 4; i++)
+    for (let j = 0; j < 4; j++) {
+      let s = 0;
+      for (let k = 0; k < 4; k++) s += A[i][k] * B[k][j];
+      C[i][j] = s;
+    }
+  return C;
+}
+function dhT(a, alpha, d, theta) {
+  const ct = Math.cos(theta), st = Math.sin(theta), ca = Math.cos(alpha), sa = Math.sin(alpha);
+  return [
+    [ct, -st, 0, a],
+    [st * ca, ct * ca, -sa, -sa * d],
+    [st * sa, ct * sa, ca, ca * d],
+    [0, 0, 0, 1],
+  ];
+}
+function chainT(qDeg, n) {
+  let T = [[1,0,0,0],[0,1,0,0],[0,0,1,0],[0,0,0,1]];
+  for (let i = 0; i < n; i++)
+    T = matMul4(T, dhT(DH_A[i], DH_ALPHA[i] * RAD, DH_D[i], (qDeg[i] + DH_OFF[i]) * RAD));
+  return T;
+}
+function fk(qDeg) {
+  const T = chainT(qDeg, NUM);
+  const p = [0, 1, 2].map(k => T[k][3] + L3 * T[k][2]);
+  const R = [0, 1, 2].map(r => [T[r][0], T[r][1], T[r][2]]);
+  return { p, R };
+}
+
+const wrap180 = d => (d + 180) - 360 * Math.floor((d + 180) / 360) - 180;
+function pickInLimits(i, d, qCur) {
+  const base = wrap180(d);
+  let found = false, best = 0;
+  for (let k = -2; k <= 2; k++) {
+    const v = base + 360 * k;
+    if (v < JOINTS[i].min - 1e-9 || v > JOINTS[i].max + 1e-9) continue;
+    if (!found || Math.abs(v - qCur) < Math.abs(best - qCur)) { best = v; found = true; }
+  }
+  return found ? { ok: true, v: best } : { ok: false };
+}
+
+function inverseKinematics(P, ap, qCur) {
+  const na = Math.hypot(ap[0], ap[1], ap[2]);
+  if (na < 1e-9) return { status: 'BAD_APPROACH' };
+  const a = ap.map(v => v / na);
+  const W = [0, 1, 2].map(k => P[k] - L3 * a[k]);
+
+  const Rc = fk(qCur).R;
+  let col = 0;
+  let dp = Rc[0][0] * a[0] + Rc[1][0] * a[1] + Rc[2][0] * a[2];
+  if (Math.abs(dp) > 0.99) {
+    col = 1;
+    dp = Rc[0][1] * a[0] + Rc[1][1] * a[1] + Rc[2][1] * a[2];
+  }
+  let x6 = [0, 1, 2].map(k => Rc[k][col] - dp * a[k]);
+  const nx = Math.hypot(x6[0], x6[1], x6[2]);
+  x6 = x6.map(v => v / nx);
+  const y6 = [a[1]*x6[2] - a[2]*x6[1], a[2]*x6[0] - a[0]*x6[2], a[0]*x6[1] - a[1]*x6[0]];
+  const R06 = [0, 1, 2].map(r => [x6[r], y6[r], a[r]]);
+
+  const rho2 = W[0] * W[0] + W[1] * W[1];
+  if (rho2 < D0 * D0 - 1e-9) return { status: 'OUT_OF_RADIUS' };
+  const rr = Math.sqrt(Math.max(0, rho2 - D0 * D0));
+  const psi = Math.atan2(W[1], W[0]);
+  const h = W[2] - L0;
+
+  const cands = [];
+  let reach = false;
+  for (const s1 of [1, -1]) {
+    const r = s1 * rr;
+    const q1 = psi - Math.atan2(D0, r);
+    let Dn = (r * r + h * h - L1 * L1 - L2 * L2) / (2 * L1 * L2);
+    if (Math.abs(Dn) > 1 + 1e-9) continue;
+    Dn = Math.max(-1, Math.min(1, Dn));
+    reach = true;
+    for (const s3 of [1, -1]) {
+      const dl = s3 * Math.acos(Dn);
+      const phi1 = Math.atan2(h, r) - Math.atan2(L2 * Math.sin(dl), L1 + L2 * Math.cos(dl));
+      const q2 = phi1 - Math.PI / 2;
+      const q3 = dl + Math.PI / 2;
+
+      const T03 = chainT([q1 / RAD, q2 / RAD, q3 / RAD, 0, 0, 0], 3);
+      const R03 = [0, 1, 2].map(r2 => [T03[r2][0], T03[r2][1], T03[r2][2]]);
+      const N = [0, 1, 2].map(i => [0, 1, 2].map(j => {
+        let s = 0;
+        for (let k = 0; k < 3; k++) s += R03[k][i] * R06[k][j];
+        return s;
+      }));
+      const M = [N[0].slice(), N[2].slice(), N[1].map(v => -v)];
+
+      const c5 = M[2][2];
+      const sq = Math.hypot(M[0][2], M[1][2]);
+      const d = v => v / RAD;
+      if (sq < 1e-6) {
+        if (c5 <= 0) continue;
+        const q4d = qCur[3];
+        const q6d = d(Math.atan2(M[1][0], M[0][0])) - q4d;
+        cands.push([d(q1), d(q2), d(q3), q4d, 0, q6d]);
+      } else {
+        for (const w of [1, -1]) {
+          const s5 = w * sq;
+          const sg = s5 > 0 ? 1 : -1;
+          cands.push([
+            d(q1), d(q2), d(q3),
+            d(Math.atan2(sg * M[1][2], sg * M[0][2])),
+            d(Math.atan2(s5, c5)),
+            d(Math.atan2(sg * M[2][1], -sg * M[2][0])),
+          ]);
+        }
+      }
+    }
+  }
+  if (!reach) return { status: 'OUT_OF_REACH' };
+
+  let best = null, bestCost = 0;
+  for (const c of cands) {
+    const qf = [];
+    let ok = true;
+    for (let i = 0; i < NUM && ok; i++) {
+      const r = pickInLimits(i, c[i], qCur[i]);
+      ok = r.ok;
+      if (ok) qf.push(r.v);
+    }
+    if (!ok) continue;
+    const cost = qf.reduce((s, v, i) => s + Math.abs(v - qCur[i]), 0);
+    if (!best || cost < bestCost) { best = qf; bestCost = cost; }
+  }
+  if (!best) return { status: 'NO_LIMIT_SOL' };
+
+  const chk = fk(best).p;
+  const err = Math.hypot(chk[0] - P[0], chk[1] - P[1], chk[2] - P[2]);
+  if (err > 0.05) return { status: 'CHECK_FAILED', q: best };
+  return { status: 'OK', q: best };
+}
+
+function rpyToR(rollDeg, pitchDeg, yawDeg) {
+  const cr = Math.cos(rollDeg * RAD), sr = Math.sin(rollDeg * RAD);
+  const cp = Math.cos(pitchDeg * RAD), sp = Math.sin(pitchDeg * RAD);
+  const cy = Math.cos(yawDeg * RAD), sy = Math.sin(yawDeg * RAD);
+  const Rz = [[cy, -sy, 0], [sy, cy, 0], [0, 0, 1]];
+  const Ry = [[cp, 0, sp], [0, 1, 0], [-sp, 0, cp]];
+  const Rx = [[1, 0, 0], [0, cr, -sr], [0, sr, cr]];
+  const mm = (A, B) => [0, 1, 2].map(i => [0, 1, 2].map(j => A[i][0] * B[0][j] + A[i][1] * B[1][j] + A[i][2] * B[2][j]));
+  return mm(mm(Rz, Ry), Rx);
+}
+const isGimbal = R => Math.hypot(R[0][0], R[1][0]) < 1e-6;
+function rToRpy(R) {
+  const pitch = Math.atan2(-R[2][0], Math.hypot(R[0][0], R[1][0]));
+  let roll, yaw;
+  if (!isGimbal(R)) {
+    roll = Math.atan2(R[2][1], R[2][2]);
+    yaw = Math.atan2(R[1][0], R[0][0]);
+  } else {
+    yaw = 0;
+    roll = pitch > 0 ? Math.atan2(R[0][1], R[0][2]) : Math.atan2(-R[0][1], -R[0][2]);
+  }
+  return [roll / RAD, pitch / RAD, yaw / RAD];
+}
+
+function solveAllFromR(P, R06, qRef) {
+  const a = [R06[0][2], R06[1][2], R06[2][2]];
+  const W = [0, 1, 2].map(k => P[k] - L3 * a[k]);
+  const rho2 = W[0] * W[0] + W[1] * W[1];
+  if (rho2 < D0 * D0 - 1e-9) return { status: 'OUT_OF_RADIUS', cands: [] };
+  const rr = Math.sqrt(Math.max(0, rho2 - D0 * D0));
+  const psi = Math.atan2(W[1], W[0]);
+  const h = W[2] - L0;
+  const d = v => v / RAD;
+
+  const cands = [];
+  let reach = false;
+  for (const s1 of [1, -1]) {
+    const r = s1 * rr;
+    const q1 = psi - Math.atan2(D0, r);
+    let Dn = (r * r + h * h - L1 * L1 - L2 * L2) / (2 * L1 * L2);
+    if (Math.abs(Dn) > 1 + 1e-9) continue;
+    Dn = Math.max(-1, Math.min(1, Dn));
+    reach = true;
+    for (const s3 of [1, -1]) {
+      const dl = s3 * Math.acos(Dn);
+      const phi1 = Math.atan2(h, r) - Math.atan2(L2 * Math.sin(dl), L1 + L2 * Math.cos(dl));
+      const q2 = phi1 - Math.PI / 2;
+      const q3 = dl + Math.PI / 2;
+
+      const T03 = chainT([d(q1), d(q2), d(q3), 0, 0, 0], 3);
+      const R03 = [0, 1, 2].map(r2 => [T03[r2][0], T03[r2][1], T03[r2][2]]);
+      const N = [0, 1, 2].map(i => [0, 1, 2].map(j => {
+        let s = 0;
+        for (let k = 0; k < 3; k++) s += R03[k][i] * R06[k][j];
+        return s;
+      }));
+      const M = [N[0].slice(), N[2].slice(), N[1].map(v => -v)];
+      const c5 = M[2][2];
+      const sq = Math.hypot(M[0][2], M[1][2]);
+      if (sq < 1e-6) {
+        if (c5 <= 0) continue;
+        const q4d = qRef[3];
+        const q6d = d(Math.atan2(M[1][0], M[0][0])) - q4d;
+        cands.push([d(q1), d(q2), d(q3), q4d, 0, q6d]);
+      } else {
+        for (const w of [1, -1]) {
+          const s5 = w * sq;
+          const sg = s5 > 0 ? 1 : -1;
+          cands.push([
+            d(q1), d(q2), d(q3),
+            d(Math.atan2(sg * M[1][2], sg * M[0][2])),
+            d(Math.atan2(s5, c5)),
+            d(Math.atan2(sg * M[2][1], -sg * M[2][0])),
+          ]);
+        }
+      }
+    }
+  }
+  if (!reach) return { status: 'OUT_OF_REACH', cands: [] };
+  return { status: 'OK', cands };
+}
+
+function listSolutions(P, R06, qCur) {
+  const e = solveAllFromR(P, R06, qCur);
+  if (e.status !== 'OK') return { status: e.status };
+  const rows = e.cands.map(c => {
+    let inlim = true;
+    const q = c.map((v, i) => {
+      const r = pickInLimits(i, v, qCur[i]);
+      if (r.ok) return r.v;
+      inlim = false;
+      return wrap180(v);
+    });
+    const F = fk(q);
+    const dp = Math.hypot(F.p[0] - P[0], F.p[1] - P[1], F.p[2] - P[2]);
+    let dR = 0;
+    for (let i = 0; i < 3; i++) for (let j = 0; j < 3; j++) dR = Math.max(dR, Math.abs(F.R[i][j] - R06[i][j]));
+    return { q, inlim, dp, dR, ok: inlim && dp <= 0.05 && dR <= 1e-3 };
+  });
+  return { status: 'OK', rows };
+}
+
+const IK_MSG = {
+  OK: null,
+  BAD_APPROACH: 'Vector tiếp cận bằng 0.',
+  OUT_OF_RADIUS: 'Điểm nằm trong vùng không với tới (Wx² + Wy² < D0²).',
+  OUT_OF_REACH: 'Điểm nằm ngoài tầm với của tay.',
+  NO_LIMIT_SOL: 'Có nghiệm nhưng nằm ngoài giới hạn khớp.',
+  CHECK_FAILED: 'Kiểm tra FK cho sai số lớn (> 0.05 mm), không nên gửi.',
+};
+const ERR_KEYS = ['Huy lenh', 'ngoai gioi han', 'Hay khoa', 'khong hop le', 'Can dung 6'];
+
+const state = {
+  cur: null,
+  locked: null,
+  fwPos: null,
+  pending: null,
+  ikRows: null,
+  ikSel: -1,
+  traj: null,
+  trajCursor: -1,
+  trajRun: null,
+  trajStop: false,
+  preview: null,   // xem truoc 3D: { src, from, to, ms, t0, sending }, t0 = null khi khong chay
+  jog: false,
+  jogSending: false,// dang gui V (tat truoc khi gui S)
+  moveStop: false, // da bam dung khan cap trong luc gui lenh FK
+};
+let port = null, writer = null, reader = null;
+const enc = new TextEncoder();
+
+const $ = id => document.getElementById(id);
+const fmt = (v, n = 2) => (Math.round(v * 10 ** n) / 10 ** n).toFixed(n);
+
+function log(text) {
+  const el = $('log');
+  el.textContent += text;
+  if (el.textContent.length > 30000) el.textContent = el.textContent.slice(-20000);
+  el.scrollTop = el.scrollHeight;
+}
+
+function jointInputs() {
+  return JOINTS.map((_, i) => parseFloat($('jn' + i).value));
+}
+function setJointInputs(q) {
+  q.forEach((v, i) => {
+    $('jn' + i).value = fmt(v, 2);
+    $('jr' + i).value = v;
+  });
+  updateFK();
+}
+function buildJointRows() {
+  $('jointRows').innerHTML = JOINTS.map((j, i) => `
+    <tr>
+      <td>${j.name}</td>
+      <td><input type="number" id="jn${i}" step="0.1" value="0"></td>
+      <td style="width:45%"><input type="range" id="jr${i}" min="${j.min}" max="${j.max}" step="0.1" value="0"></td>
+      <td class="lim">${j.min}° … ${j.max}°</td>
+      <td class="lim" id="jc${i}">–</td>
+    </tr>`).join('');
+  JOINTS.forEach((j, i) => {
+    $('jn' + i).addEventListener('input', () => { $('jr' + i).value = $('jn' + i).value; updateFK(); pvFromInputs(false); });
+    $('jr' + i).addEventListener('input', () => { $('jn' + i).value = $('jr' + i).value; updateFK(); pvFromInputs(false); });
+  });
+}
+function checkJointInputs() {
+  const q = jointInputs();
+  let ok = true;
+  JOINTS.forEach((j, i) => {
+    const bad = !isFinite(q[i]) || q[i] < j.min || q[i] > j.max;
+    $('jn' + i).classList.toggle('invalid', bad);
+    if (bad) ok = false;
+  });
+  return ok ? q : null;
+}
+function updateFK() {
+  const q = jointInputs();
+  if (q.some(v => !isFinite(v))) return;
+  const { p, R } = fk(q);
+  $('fkPos').textContent = `${fmt(p[0], 1)}, ${fmt(p[1], 1)}, ${fmt(p[2], 1)}`;
+  const rpy = rToRpy(R);
+  ['fkRoll', 'fkPitch', 'fkYaw'].forEach((id, i) => { $(id).textContent = fmt(rpy[i], 2).replace(/^-180\.00$/, '180.00') + '°'; });
+  $('fkNote').textContent = isGimbal(R) ? 'Pitch = ±90°: Roll và Yaw không xác định riêng được, quy ước Yaw = 0.' : '';
+  $('fkErr').textContent = '';
+  if (state.cur) JOINTS.forEach((_, i) => { $('jc' + i).textContent = fmt(state.cur[i], 2) + '°'; });
+  drawWsMarkers();
+  window.update3D?.();
+}
+
+async function connect() {
+  if (!('serial' in navigator)) { alert('Trình duyệt không hỗ trợ Web Serial. Hãy dùng Chrome hoặc Edge.'); return; }
+  try {
+    port = await navigator.serial.requestPort();
+    await port.open({ baudRate: 115200 });
+    writer = port.writable.getWriter();
+    readLoop();
+    setConnected(true);
+    log('--- Đã kết nối ---\n');
+    await runCmd('P').catch(() => {});
+  } catch (e) {
+    log('! Lỗi kết nối: ' + e.message + '\n');
+  }
+}
+async function disconnect() {
+  try {
+    if (reader) await reader.cancel();
+    if (writer) { writer.releaseLock(); writer = null; }
+    if (port) await port.close();
+  } catch (e) {  }
+  port = null;
+  setConnected(false);
+  log('--- Đã ngắt kết nối ---\n');
+}
+async function readLoop() {
+  reader = port.readable.pipeThrough(new TextDecoderStream()).getReader();
+  let buf = '';
+  try {
+    while (true) {
+      const { value, done } = await reader.read();
+      if (done) break;
+      buf += value;
+      let i;
+      while ((i = buf.indexOf('\n')) >= 0) {
+        const line = buf.slice(0, i).replace(/\r$/, '');
+        buf = buf.slice(i + 1);
+        onLine(line);
+      }
+    }
+  } catch (e) {
+    log('! Đọc serial lỗi: ' + e.message + '\n');
+  } finally {
+    try { reader.releaseLock(); } catch (e) {  }
+    reader = null;
+    if (port) { setConnected(false); port = null; }
+  }
+}
+function setConnected(on) {
+  if (!on) {
+    if (state.pending) { const p = state.pending; state.pending = null; clearTimeout(p.timer); p.resolve({ ok: false, err: 'Mất kết nối' }); }
+    state.jog = false; state.jogSending = false;
+    updateJogButtons();
+  }
+  $('pillConn').textContent = on ? 'Đã kết nối' : 'Chưa kết nối';
+  $('pillConn').classList.toggle('on', on);
+  $('btnConnect').textContent = on ? 'Ngắt kết nối' : 'Kết nối cổng COM';
+  $('btnConnect').onclick = on ? disconnect : connect;
+}
+
+function runCmd(line, timeoutMs = 60000) {
+  if (!writer) return Promise.reject(new Error('Chưa kết nối'));
+  if (state.jog && line !== 'JG' && line !== 'S') return Promise.reject(new Error('Đang ở chế độ tay cầm. Tắt tay cầm trước.'));
+  if (state.pending) return Promise.reject(new Error('ESP32 đang thực hiện lệnh trước'));
+  return new Promise((resolve, reject) => {
+    const p = { err: null, resolve };
+    p.timer = setTimeout(() => {
+      state.pending = null;
+      resolve({ ok: false, err: 'Quá 60 giây không có phản hồi' });
+    }, timeoutMs);
+    state.pending = p;
+    log('> ' + line + '\n');
+    writer.write(enc.encode(line + '\n')).catch(e => {
+      clearTimeout(p.timer);
+      state.pending = null;
+      reject(e);
+    });
+  });
+}
+
+function onLine(line) {
+  if (!(state.jog && line.startsWith('Goc khop'))) log(line + '\n');
+
+  if (line.includes('Goc khop (do):')) {
+    const q = [...(state.cur || [0, 0, 0, 0, 0, 0])];
+    const re = /q(\d)=(-?[\d.]+)/g;
+    let m;
+    while ((m = re.exec(line))) q[parseInt(m[1], 10) - 1] = parseFloat(m[2]);
+    state.cur = q;
+    state.preview = null; // robot da bao goc moi: ban xem truoc cu khong con dung diem dau
+    pvRender();
+    $('fwAngles').textContent = q.map(v => fmt(v, 2)).join(', ') + ' °';
+    setJointInputs(q);
+    refreshFwDiff();
+    refreshCp();
+  }
+  const pm = line.match(/X=(-?[\d.]+)\s+Y=(-?[\d.]+)\s+Z=(-?[\d.]+)/);
+  if (pm && line.includes('Vi tri')) {
+    state.fwPos = [parseFloat(pm[1]), parseFloat(pm[2]), parseFloat(pm[3])];
+    $('fwPos').textContent = state.fwPos.map(v => fmt(v, 2)).join(', ') + ' mm';
+    refreshFwDiff();
+  }
+  if (line.includes('>>> LOCK')) setLocked(true);
+  if (line.includes('>>> UNLOCK')) setLocked(false);
+
+  if (state.pending && line.includes('ESP32 + TB6600 + NEMA17')) {
+    const p = state.pending;
+    state.pending = null;
+    clearTimeout(p.timer);
+    p.resolve({ ok: false, err: 'ESP32 vừa khởi động lại, lệnh bị mất' });
+  }
+  if (state.pending) {
+    if (ERR_KEYS.some(k => line.includes(k))) state.pending.err = line;
+    if (line.startsWith('Nhap lenh tiep theo')) {
+      const p = state.pending;
+      state.pending = null;
+      clearTimeout(p.timer);
+      p.resolve({ ok: !p.err, err: p.err });
+    }
+  }
+}
+function refreshFwDiff() {
+  if (!state.cur || !state.fwPos) return;
+  const { p } = fk(state.cur);
+  const d = Math.hypot(p[0] - state.fwPos[0], p[1] - state.fwPos[1], p[2] - state.fwPos[2]);
+  $('fwDiff').textContent = fmt(d, 3) + ' mm';
+}
+function setLocked(v) {
+  state.locked = v;
+  const el = $('pillLock');
+  el.textContent = v === true ? 'Đang khóa' : v === false ? 'Đang mở khóa' : 'Trạng thái khóa: ?';
+  el.className = 'pill ' + (v === true ? 'lock' : v === false ? 'free' : '');
+}
+
+function showCmdError(msg) { $('cmdErr').textContent = msg || ''; }
+async function exec(line, timeoutMs) {
+  if (state.trajRun === 'robot') { showCmdError('Robot đang chạy quỹ đạo. Bấm "Dừng" ở mục 5 trước.'); return false; }
+  showCmdError('');
+  try {
+    const r = await runCmd(line, timeoutMs);
+    if (!r.ok) showCmdError('Lệnh bị từ chối: ' + (r.err || ''));
+    return r.ok;
+  } catch (e) {
+    showCmdError(e.message);
+    return false;
+  }
+}
+
+// ===== TOC DO CHO PHAN FK =====
+// 100 % = toc do lenh J (khop nhanh nhat 1 xung moi STEP_MS)
+function fkPct() { return Math.min(100, Math.max(1, parseFloat($('fkPct').value) || 0)); }
+function fkMoveMs(from, to) { return moveMs(from, to) * 100 / fkPct(); }
+// Lenh J khong co tham so toc do: duoi 100 % thi gui quy dao 1 doan (TB / TP / TR) voi thoi gian dai hon.
+// TB can it nhat 2 diem nen diem dich duoc gui hai lan.
+async function sendFkMove(to) {
+  const q = to.map(v => fmt(v, 2)).join(' ');
+  if (fkPct() === 100) return exec('J ' + q);
+  if (!state.cur) { showCmdError('Chưa biết góc hiện tại nên không tính được tốc độ. Bấm "Đọc P" trước.'); return false; }
+  const ms = fkMoveMs(state.cur, to);
+  if (ms === 0) return exec('J ' + q);
+  state.moveStop = false;
+  for (const [line, timeout] of [['TB 2'], [`TP ${q} ${fmt(ms, 1)}`], [`TP ${q} 1`], ['TR', ms + 30000]]) {
+    if (!await exec(line, timeout)) return false;
+    // TR bi dung bang S khong bao loi, nen phai kiem tra co nay
+    if (state.moveStop) { showCmdError('Đã dừng khẩn cấp.'); return false; }
+  }
+  return true;
+}
+function onFkPct() {
+  const v = parseFloat($('fkPct').value);
+  $('fkPct').classList.toggle('invalid', !(v >= 1 && v <= 100));
+  const pv = state.preview;
+  if (pv && pv.src === 'FK' && !pv.sending) pvSet('FK', pv.to, false);
+}
+
+function sendJ() {
+  const q = checkJointInputs();
+  if (!q) { showCmdError('Có góc vượt giới hạn khớp.'); return; }
+  pvSet('FK', q, false);
+  pvSend();
+}
+
+// ===== XEM TRUOC 3D: chi chay tren mo hinh, khong gui gi xuong ESP32 cho toi pvSend() =====
+// Noi suy thang theo goc khop, ca 6 khop toi dich cung luc, giong DDA trong motor.cpp
+function pvSet(src, q, play) {
+  const from = state.cur ? state.cur.slice() : [0, 0, 0, 0, 0, 0];
+  const to = q.map(v => +fmt(v, 2)); // dung gia tri se gui trong lenh J
+  state.preview = { src, from, to, ms: src === 'FK' ? fkMoveMs(from, to) : moveMs(from, to), t0: null, sending: false };
+  showCmdError('');
+  if (play) pvPlay(); else pvRender();
+}
+function pvPlay() {
+  const pv = state.preview;
+  if (!pv) return;
+  pv.t0 = performance.now();
+  pvRender();
+  const step = () => {
+    if (state.preview !== pv || pv.t0 === null) return;
+    if (performance.now() - pv.t0 >= pv.ms) { pv.t0 = null; pvRender(); return; }
+    window.update3D?.();
+    requestAnimationFrame(step);
+  };
+  requestAnimationFrame(step);
+}
+function pvPose() {
+  const pv = state.preview;
+  if (!pv) return null;
+  if (pv.t0 === null || pv.ms <= 0) return pv.to;
+  const k = Math.max(0, Math.min(1, (performance.now() - pv.t0) / pv.ms));
+  return pv.from.map((v, i) => v + (pv.to[i] - v) * k);
+}
+function pvClear() { state.preview = null; pvRender(); }
+function pvFromInputs(play) {
+  const q = checkJointInputs();
+  if (q) { pvSet('FK', q, play); return; }
+  pvClear();
+  if (play) showCmdError('Không xem trước được: có góc bị trống hoặc vượt giới hạn khớp.');
+}
+function pvFromIk() {
+  const r = state.ikRows && state.ikRows[state.ikSel];
+  if (r && r.ok) pvSet('IK', r.q, true);
+}
+async function pvSend() {
+  const pv = state.preview;
+  if (!pv || pv.sending) return;
+  pv.t0 = null;
+  pv.sending = true;
+  pvRender();
+  const ok = await (pv.src === 'FK' ? sendFkMove(pv.to) : exec('J ' + pv.to.map(v => fmt(v, 2)).join(' ')));
+  if (state.preview !== pv) return;
+  pv.sending = false;
+  if (ok) pvClear(); else pvRender();
+}
+function pvRender() {
+  const pv = state.preview, tag = $('pvTag'), box = $('pvInfo');
+  tag.classList.toggle('on', !!pv);
+  box.className = 'result' + (pv ? ' pv' : '');
+  $('btnPvPlay').disabled = $('btnPvSend').disabled = $('btnPvCancel').disabled = !pv || pv.sending;
+  if (!pv) {
+    tag.textContent = 'Tư thế robot';
+    box.textContent = 'Kéo góc ở bảng FK hoặc tích một nghiệm IK để xem trước. Robot chưa chạy cho tới khi bấm gửi.';
+  } else {
+    tag.textContent = pv.sending ? 'ĐANG GỬI XUỐNG ROBOT' : 'XEM TRƯỚC ' + pv.src + ': robot chưa chạy';
+    const list = q => q.map(v => fmt(v, 1)).join(', ');
+    box.textContent =
+      `Từ:  ${list(pv.from)} °` + (state.cur ? '' : '  (chưa đọc góc robot, giả định 0)') +
+      `\nTới: ${list(pv.to)} °` +
+      `\nĐầu công cụ tới: ${list(fk(pv.to).p)} mm` +
+      (pv.ms > 0 ? `\nThời gian chạy: khoảng ${fmt(pv.ms / 1000, 1)} s` : '\nĐích trùng góc hiện tại, robot sẽ không chạy.');
+  }
+  window.update3D?.();
+}
+
+const SV_KEY = 'canhtay.points.v1';
+let svPoints = [];
+function svLoad() {
+  try {
+    const a = JSON.parse(localStorage.getItem(SV_KEY) || '[]');
+    svPoints = Array.isArray(a)
+      ? a.filter(p => p && typeof p.name === 'string' && Array.isArray(p.q) && p.q.length === 6 && p.q.every(Number.isFinite))
+      : [];
+  } catch (e) { svPoints = []; }
+}
+function svCommit(list, msg) {
+  try {
+    localStorage.setItem(SV_KEY, JSON.stringify(list));
+  } catch (e) {
+    svNote('', 'Trình duyệt không cho lưu điểm: ' + e.message);
+    return false;
+  }
+  svPoints = list;
+  svRender();
+  svNote(msg);
+  return true;
+}
+function svNote(msg, err = '') {
+  $('svMsg').textContent = msg;
+  $('svErr').textContent = err;
+}
+function svSave() {
+  const q = checkJointInputs();
+  if (!q) { svNote('', 'Không lưu: có góc ở bảng FK bị trống hoặc vượt giới hạn khớp.'); return; }
+  let n = svPoints.length + 1;
+  while (svPoints.some(p => p.name === 'Điểm ' + n)) n++;
+  const name = $('svName').value.trim() || 'Điểm ' + n;
+  const pt = {
+    id: Date.now().toString(36) + Math.random().toString(36).slice(2, 6),
+    name,
+    q: q.map(v => Math.round(v * 100) / 100),
+    time: new Date().toLocaleString('vi-VN'),
+  };
+  if (svCommit([...svPoints, pt], `Đã lưu "${name}".`)) $('svName').value = '';
+}
+function svUse(p) {
+  setJointInputs(p.q);
+  pvFromInputs(false);
+  svNote(`Đã nạp "${p.name}" vào bảng FK. Robot chưa chạy.`);
+}
+async function svRun(p) {
+  if (!writer) { svNote('', 'Chưa kết nối cổng COM.'); return; }
+  if (state.pending || state.jog || state.trajRun) { svNote('', 'Robot đang bận (đang chạy lệnh khác hoặc đang bật tay cầm).'); return; }
+  setJointInputs(p.q);
+  if (!checkJointInputs()) { svNote('', `"${p.name}" có góc vượt giới hạn khớp.`); return; }
+  pvClear();
+  svNote(`Đang chạy tới "${p.name}"…`);
+  const ok = await sendFkMove(p.q);
+  if (ok) svNote(`Đã tới "${p.name}".`);
+  else svNote('', `Chưa tới "${p.name}": ` + $('cmdErr').textContent);
+}
+function svDelete(p) {
+  if (confirm(`Xóa điểm "${p.name}"?`)) svCommit(svPoints.filter(x => x !== p), `Đã xóa "${p.name}".`);
+}
+function svRender() {
+  const tb = $('svTable');
+  tb.textContent = '';
+  svPoints.forEach(p => {
+    const tr = tb.insertRow();
+    const info = tr.insertCell();
+    const name = document.createElement('div');
+    name.textContent = p.name;
+    const pos = fk(p.q).p;
+    const l1 = document.createElement('div'), l2 = document.createElement('div');
+    l1.className = l2.className = 'lim';
+    l1.textContent = 'q: ' + p.q.map(v => fmt(v, 1)).join(', ') + ' °';
+    l2.textContent = 'XYZ: ' + pos.map(v => fmt(v, 1)).join(', ') + ' mm';
+    info.append(name, l1, l2);
+    const act = tr.insertCell();
+    act.style.cssText = 'white-space:nowrap; text-align:right';
+    [['Chạy tới', 'small primary', svRun], ['Nạp', 'small', svUse], ['Xóa', 'small danger', svDelete]].forEach(([t, c, f]) => {
+      const b = document.createElement('button');
+      b.textContent = t;
+      b.className = c;
+      b.style.marginLeft = '6px';
+      b.onclick = () => f(p);
+      act.append(b);
+    });
+  });
+}
+
+function ikInputs() {
+  const P = [$('ikX'), $('ikY'), $('ikZ')].map(el => parseFloat(el.value));
+  const A = [$('ikRoll'), $('ikPitch'), $('ikYaw')].map(el => parseFloat(el.value));
+  return { P, A };
+}
+function currentAngles() {
+  return state.cur ? state.cur.slice() : jointInputs();
+}
+function updateIkSendBtn() {
+  const r = state.ikRows && state.ikRows[state.ikSel];
+  $('btnIkSend').disabled = $('btnIkPreview').disabled = !(r && r.ok);
+}
+function renderSolTable() {
+  const wrap = $('ikSolWrap');
+  const rows = state.ikRows;
+  if (!rows) { wrap.innerHTML = ''; return; }
+  const head = '<tr><th></th><th>#</th>' + JOINTS.map((_, i) => `<th>q${i + 1} (°)</th>`).join('') +
+               '<th>Trạng thái</th><th>Sai lệch vị trí</th></tr>';
+  const body = rows.map((r, k) => {
+    let st;
+    if (r.ok) st = 'Trong không gian làm việc';
+    else if (!r.inlim) {
+      const bad = r.q.map((v, i) => (v < JOINTS[i].min || v > JOINTS[i].max ? 'q' + (i + 1) : null)).filter(Boolean);
+      st = 'Vượt khớp: ' + bad.join(', ');
+    } else st = 'Sai FK / hướng';
+    return `<tr style="${r.ok ? '' : 'color:#8a93a3'}">` +
+      `<td><input type="radio" name="ikSol" value="${k}" ${r.ok ? '' : 'disabled'} ${state.ikSel === k ? 'checked' : ''}></td>` +
+      `<td>${k + 1}</td>` + r.q.map(v => `<td>${fmt(v, 2)}</td>`).join('') +
+      `<td>${st}</td><td>${fmt(r.dp, 3)} mm</td></tr>`;
+  }).join('');
+  wrap.innerHTML = `<table>${head}${body}</table>`;
+}
+function calcIK() {
+  const { P, A } = ikInputs();
+  const box = $('ikResult');
+  state.ikRows = null;
+  state.ikSel = -1;
+  if (state.preview && state.preview.src === 'IK' && !state.preview.sending) pvClear(); // nghiem cu khong con hieu luc
+  if (P.some(v => !isFinite(v)) || A.some(v => !isFinite(v))) {
+    box.className = 'result err';
+    box.textContent = 'Nhập đủ X, Y, Z (mm) và Roll, Pitch, Yaw (độ).';
+    renderSolTable(); updateIkSendBtn();
+    return null;
+  }
+  const e = listSolutions(P, rpyToR(A[0], A[1], A[2]), currentAngles());
+  if (e.status !== 'OK') {
+    box.className = 'result err';
+    box.textContent = 'Không có nghiệm: ' + (IK_MSG[e.status] || e.status);
+    renderSolTable(); updateIkSendBtn();
+    return e;
+  }
+  state.ikRows = e.rows;
+  const nOk = e.rows.filter(r => r.ok).length;
+  box.className = nOk ? 'result ok' : 'result err';
+  box.textContent = `Có ${e.rows.length} nghiệm. ${nOk} nghiệm nằm trong không gian làm việc (mọi khớp trong giới hạn).` +
+    (nOk ? '\nTích một nghiệm để xem trước trên mô hình 3D, rồi quyết định có gửi không.' : '\nKhông nghiệm nào nằm trong giới hạn khớp nên không gửi được.');
+  renderSolTable(); updateIkSendBtn();
+  return e;
+}
+function sendIK() {
+  const r = state.ikRows && state.ikRows[state.ikSel];
+  if (!r || !r.ok) { showCmdError('Chưa tích nghiệm hợp lệ (trong không gian làm việc).'); return; }
+  pvSet('IK', r.q, false);
+  pvSend();
+}
+function ikFromFk() {
+  const q = checkJointInputs() || jointInputs();
+  const { p, R } = fk(q);
+  const rpy = rToRpy(R);
+  $('ikX').value = fmt(p[0], 2);
+  $('ikY').value = fmt(p[1], 2);
+  $('ikZ').value = fmt(p[2], 2);
+  $('ikRoll').value = fmt(rpy[0], 2);
+  $('ikPitch').value = fmt(rpy[1], 2);
+  $('ikYaw').value = fmt(rpy[2], 2);
+  calcIK();
+  drawWsMarkers();
+}
+
+const WS_N = 40000;
+const WS_W = 420, WS_H = 420, WS_PAD = 24;
+const WS = { bmpXY: null, bmpRZ: null, xyR: 1, rhoMax: 1, zmin: 0, zmax: 1 };
+
+function sampleWorkspace(n) {
+  let seed = 12345;
+  const rnd = () => { seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0; return seed / 4294967296; };
+  const pts = [];
+  for (let s = 0; s < n; s++) {
+    const q = JOINTS.map((j, i) => (i === 5 ? 0 : j.min + (j.max - j.min) * rnd()));
+    pts.push(fk(q).p);
+  }
+  return pts;
+}
+function wsXY(x, y) { const s = (WS_W / 2 - WS_PAD) / WS.xyR; return [WS_W / 2 + x * s, WS_H / 2 - y * s]; }
+function wsRZ(rho, z) {
+  const s = Math.min((WS_W - 2 * WS_PAD) / WS.rhoMax, (WS_H - 2 * WS_PAD) / (WS.zmax - WS.zmin));
+  return [WS_PAD + rho * s, WS_H - WS_PAD - (z - WS.zmin) * s];
+}
+function makeBitmap(draw) {
+  const c = document.createElement('canvas');
+  c.width = WS_W; c.height = WS_H;
+  const g = c.getContext('2d');
+  g.fillStyle = '#fafbfd'; g.fillRect(0, 0, WS_W, WS_H);
+  draw(g);
+  return c;
+}
+function buildWorkspace() {
+  const pts = sampleWorkspace(WS_N);
+  const xs = pts.map(p => p[0]), ys = pts.map(p => p[1]), zs = pts.map(p => p[2]);
+  const rhos = pts.map(p => Math.hypot(p[0], p[1]));
+  WS.xyR = Math.max(...pts.map(p => Math.max(Math.abs(p[0]), Math.abs(p[1]))));
+  WS.rhoMax = Math.max(...rhos);
+  WS.zmin = Math.min(...zs);
+  WS.zmax = Math.max(...zs);
+
+  WS.bmpXY = makeBitmap(g => {
+    g.strokeStyle = '#dde2ea'; g.lineWidth = 1;
+    const o = wsXY(0, 0), a = wsXY(WS.xyR, 0), b = wsXY(0, WS.xyR);
+    g.beginPath(); g.moveTo(WS_PAD, o[1]); g.lineTo(WS_W - WS_PAD, o[1]);
+    g.moveTo(o[0], WS_PAD); g.lineTo(o[0], WS_H - WS_PAD); g.stroke();
+    g.fillStyle = 'rgba(47,111,219,0.18)';
+    for (const p of pts) { const [px, py] = wsXY(p[0], p[1]); g.fillRect(px, py, 1.5, 1.5); }
+    g.fillStyle = '#6b7585'; g.font = '11px Segoe UI';
+    g.fillText('X', WS_W - WS_PAD - 6, o[1] - 6); g.fillText('Y', o[0] + 6, WS_PAD + 8);
+  });
+  WS.bmpRZ = makeBitmap(g => {
+    g.strokeStyle = '#dde2ea'; g.lineWidth = 1;
+    const z0 = wsRZ(0, 0)[1];
+    g.beginPath(); g.moveTo(WS_PAD, WS_PAD); g.lineTo(WS_PAD, WS_H - WS_PAD); g.stroke();
+    if (WS.zmin < 0 && WS.zmax > 0) { g.beginPath(); g.moveTo(WS_PAD, z0); g.lineTo(WS_W - WS_PAD, z0); g.stroke(); }
+    g.fillStyle = 'rgba(47,111,219,0.18)';
+    for (const p of pts) { const [px, py] = wsRZ(Math.hypot(p[0], p[1]), p[2]); g.fillRect(px, py, 1.5, 1.5); }
+    g.fillStyle = '#6b7585'; g.font = '11px Segoe UI';
+    g.fillText('Z', WS_PAD + 6, WS_PAD + 8); g.fillText('ρ', WS_W - WS_PAD - 6, WS_H - WS_PAD - 6);
+  });
+
+  const rng = a => `[${Math.min(...a).toFixed(0)}, ${Math.max(...a).toFixed(0)}]`;
+  $('wsInfo').textContent =
+    `Số mẫu: ${WS_N}. X ∈ ${rng(xs)}, Y ∈ ${rng(ys)}, Z ∈ ${rng(zs)} mm. ` +
+    `Bán kính ρ tối đa ${WS.rhoMax.toFixed(0)} mm. Khung hiển thị tự co theo dữ liệu.`;
+}
+function drawDot(g, [x, y], color, r = 5) {
+  g.fillStyle = color; g.beginPath(); g.arc(x, y, r, 0, 2 * Math.PI); g.fill();
+  g.strokeStyle = '#fff'; g.lineWidth = 1.5; g.stroke();
+}
+function drawCross(g, [x, y], color) {
+  g.strokeStyle = color; g.lineWidth = 2.5;
+  g.beginPath();
+  g.moveTo(x - 7, y - 7); g.lineTo(x + 7, y + 7);
+  g.moveTo(x + 7, y - 7); g.lineTo(x - 7, y + 7);
+  g.stroke();
+}
+function drawWsMarkers() {
+  if (!WS.bmpXY) return;
+  const cxy = $('wsXY').getContext('2d'), crz = $('wsRZ').getContext('2d');
+  cxy.drawImage(WS.bmpXY, 0, 0);
+  crz.drawImage(WS.bmpRZ, 0, 0);
+
+  if (state.traj) {
+    const path = state.traj.pts.map(s => s.P);
+    for (const [g, f] of [[cxy, P => wsXY(P[0], P[1])], [crz, P => wsRZ(Math.hypot(P[0], P[1]), P[2])]]) {
+      g.strokeStyle = '#e07b00'; g.lineWidth = 2; g.beginPath();
+      path.forEach((P, k) => { const [x, y] = f(P); if (k) g.lineTo(x, y); else g.moveTo(x, y); });
+      g.stroke();
+    }
+  }
+  const q = jointInputs();
+  if (q.every(isFinite)) {
+    const p = fk(q).p;
+    drawDot(cxy, wsXY(p[0], p[1]), '#2f6fdb');
+    drawDot(crz, wsRZ(Math.hypot(p[0], p[1]), p[2]), '#2f6fdb');
+  }
+  const t = [$('ikX'), $('ikY'), $('ikZ')].map(el => parseFloat(el.value));
+  if (t.every(isFinite)) {
+    drawCross(cxy, wsXY(t[0], t[1]), '#c62828');
+    drawCross(crz, wsRZ(Math.hypot(t[0], t[1]), t[2]), '#c62828');
+  }
+}
+
+const STEP_MS = 1;
+const CMD_MS = 0;
+const TJ_MAX_JUMP = 30;
+const PULSE_PER_DEG = JOINTS.map(j => 200 * 4 * j.ratio / 360);
+
+function quintic(u, h, pA, vA, aA, pB, vB, aB) {
+  const c0 = pA, c1 = h * vA, c2 = 0.5 * h * h * aA;
+  const D = pB - c0 - c1 - c2;
+  const V = h * vB - c1 - 2 * c2;
+  const A = h * h * aB - 2 * c2;
+  const c3 = 10 * D - 4 * V + 0.5 * A;
+  const c4 = -15 * D + 7 * V - A;
+  const c5 = 6 * D - 3 * V + 0.5 * A;
+  return c0 + u * (c1 + u * (c2 + u * (c3 + u * (c4 + u * c5))));
+}
+function trajSegments(cfg) {
+  if (cfg.type === 'circle') {
+    const c = cfg.points[0];
+    return [u => {
+      const ratio = u * cfg.arcs;
+      const k = Math.min(Math.floor(ratio), cfg.arcs - 1), tau = ratio - k;
+      const th = 2 * Math.PI * (k + tau * tau * (3 - 2 * tau)) / cfg.arcs;
+      return { P: [c.P[0] + cfg.R * Math.cos(th), c.P[1] + cfg.R * Math.sin(th), c.P[2]], rpy: c.rpy };
+    }];
+  }
+  return cfg.points.map((a, i) => {
+    const b = cfg.points[(i + 1) % cfg.points.length];
+    return u => ({
+      P: a.P.map((v, k) => quintic(u, cfg.h, v, a.v, a.a, b.P[k], b.v, b.a)),
+      rpy: a.rpy.map((v, k) => quintic(u, cfg.h, v, 0, 0, b.rpy[k], 0, 0)),
+    });
+  });
+}
+function sampleTrajectory(cfg) {
+  const segs = trajSegments(cfg), out = [{ t: 0, ...segs[0](0) }];
+  for (let lap = 0; lap < cfg.laps; lap++)
+    segs.forEach((f, i) => {
+      for (let k = 1; k <= cfg.n; k++)
+        out.push({ t: (lap * segs.length + i + k / cfg.n) * cfg.h, ...f(k / cfg.n), mid: f((k - 0.5) / cfg.n).P });
+    });
+  return out;
+}
+function distToSegment(p, a, b) {
+  const ab = b.map((v, k) => v - a[k]), ap = p.map((v, k) => v - a[k]);
+  const L = ab.reduce((s, v) => s + v * v, 0);
+  const w = L > 0 ? Math.max(0, Math.min(1, ap.reduce((s, v, k) => s + v * ab[k], 0) / L)) : 0;
+  return Math.hypot(...ap.map((v, k) => v - w * ab[k]));
+}
+function moveMs(qa, qb) {
+  return STEP_MS * Math.max(...qa.map((v, i) =>
+    Math.abs(Math.round(qb[i] * PULSE_PER_DEG[i]) - Math.round(v * PULSE_PER_DEG[i]))));
+}
+const maxDq = (a, b) => Math.max(...a.map((v, i) => Math.abs(v - b[i])));
+
+function planTrajectory(cfg, qCur) {
+  const pts = sampleTrajectory(cfg);
+  const Rs = pts.map(s => rpyToR(...s.rpy));
+  const at = k => `t = ${fmt(pts[k].t, 2)} s, điểm (${pts[k].P.map(v => fmt(v, 1)).join(', ')})`;
+
+  for (let k = 0; k < pts.length; k++) {
+    const e = listSolutions(pts[k].P, Rs[k], qCur);
+    if (e.status !== 'OK') return { ok: false, pts, err: `${IK_MSG[e.status]} Tại ${at(k)}.` };
+    if (!e.rows.some(r => r.ok)) return { ok: false, pts, err: `Mọi nghiệm đều vượt giới hạn khớp tại ${at(k)}.` };
+  }
+
+  let best = null, far = { k: -1, err: '' };
+  for (const start of listSolutions(pts[0].P, Rs[0], qCur).rows.filter(r => r.ok)) {
+    const qs = [start.q];
+    let err = null;
+    for (let k = 1; k < pts.length; k++) {
+      const prev = qs[k - 1];
+      const near = listSolutions(pts[k].P, Rs[k], prev).rows.filter(r => r.ok)
+        .sort((a, b) => maxDq(a.q, prev) - maxDq(b.q, prev))[0];
+      const jump = maxDq(near.q, prev);
+      if (jump > TJ_MAX_JUMP) {
+        const j = near.q.findIndex((v, i) => Math.abs(v - prev[i]) === jump);
+        err = `Khớp ${j + 1} phải đổi đột ngột ${fmt(jump, 0)}° tại ${at(k)} (chạm giới hạn khớp, đổi nhánh nghiệm hoặc gần kỳ dị).`;
+        if (k > far.k) far = { k, err };
+        break;
+      }
+      qs.push(near.q);
+    }
+    if (err) continue;
+    let ms = 0, dev = 0;
+    const late = [];
+    for (let k = 1; k < qs.length; k++) {
+      const m = moveMs(qs[k - 1], qs[k]) + CMD_MS;
+      ms += m;
+      if (m > (pts[k].t - pts[k - 1].t) * 1000) late.push(k);
+      const pm = fk(qs[k].map((v, i) => (v + qs[k - 1][i]) / 2)).p;
+      dev = Math.max(dev, Math.min(distToSegment(pm, pts[k - 1].P, pts[k].mid), distToSegment(pm, pts[k].mid, pts[k].P)));
+    }
+    const total = ms + moveMs(qCur, qs[0]);
+    if (!best || total < best.total) best = { ok: true, pts, qs, ms, dev, late: late.length, total };
+  }
+  return best || { ok: false, pts, err: far.err };
+}
+
+const TJ_DEFAULT = {
+  A: [300, -100, 350, 180, 0, 0, 0, 0],
+  B: [300, 100, 350, 180, 0, 0, 0, 0],
+  C: [380, 0, 250, 180, 0, 0, 0, 0],
+  O: [248, 14, 371, 180, 0, 0],
+};
+const TJ_VALUES = JSON.parse(JSON.stringify(TJ_DEFAULT));
+const TJ_COLS = ['X (mm)', 'Y (mm)', 'Z (mm)', 'Roll (°)', 'Pitch (°)', 'Yaw (°)', 'v (mm/s)', 'a (mm/s²)'];
+const tjNames = () => ({ p2: ['A', 'B'], p3: ['A', 'B', 'C'], circle: ['O'] }[$('tjType').value]);
+
+function buildTjTable() {
+  const circle = $('tjType').value === 'circle';
+  $('tjCircleOpts').style.display = circle ? '' : 'none';
+  $('tjHLabel').textContent = circle ? 'Thời gian mỗi vòng (s)' : 'Thời gian mỗi đoạn (s)';
+  $('tjNLabel').textContent = circle ? 'Số điểm mẫu mỗi vòng' : 'Số điểm mẫu mỗi đoạn';
+  const cols = circle ? 6 : 8;
+  $('tjTable').innerHTML =
+    '<tr><th>Điểm</th>' + TJ_COLS.slice(0, cols).map(c => `<th>${c}</th>`).join('') + '<th></th></tr>' +
+    tjNames().map(n => `<tr><td>${n === 'O' ? 'Tâm O' : n}</td>` +
+      TJ_VALUES[n].map((v, i) => `<td><input type="number" step="any" data-pt="${n}" data-i="${i}" value="${v}"></td>`).join('') +
+      `<td><button data-take="${n}">Lấy từ FK</button></td></tr>`).join('');
+}
+function tjConfig() {
+  const num = id => parseFloat($(id).value);
+  const type = $('tjType').value;
+  const cfg = { type, h: num('tjH'), laps: num('tjLaps'), n: num('tjN'), R: num('tjR'), arcs: num('tjArcs') };
+  cfg.points = tjNames().map(n => {
+    const v = TJ_VALUES[n];
+    return { P: v.slice(0, 3), rpy: v.slice(3, 6), v: v[6] || 0, a: v[7] || 0 };
+  });
+  const int = (v, lo, hi) => Number.isInteger(v) && v >= lo && v <= hi;
+  if (tjNames().some(n => TJ_VALUES[n].some(v => !isFinite(v)))) return { err: 'Nhập đủ số cho các điểm.' };
+  if (!(cfg.h >= 0.1)) return { err: 'Thời gian phải từ 0.1 s trở lên.' };
+  if (!int(cfg.laps, 1, 10)) return { err: 'Số lần lặp phải là số nguyên 1–10.' };
+  if (!int(cfg.n, 4, 100)) return { err: 'Số điểm mẫu phải là số nguyên 4–100.' };
+  if (type === 'circle' && !(cfg.R > 0)) return { err: 'Bán kính phải lớn hơn 0.' };
+  if (type === 'circle' && !int(cfg.arcs, 1, 50)) return { err: 'Số cung phải là số nguyên 1–50.' };
+  return cfg;
+}
+function updateTjButtons() {
+  const ok = !!(state.traj && state.traj.ok), busy = !!state.trajRun;
+  $('btnTjPlan').disabled = busy;
+  $('btnTjSim').disabled = !ok || busy;
+  $('btnTjRun').disabled = !ok || busy;
+  $('btnTjStop').disabled = !busy;
+}
+function tjMessage(cls, text) { $('tjResult').className = 'result ' + cls; $('tjResult').textContent = text; }
+function calcTraj() {
+  if (state.trajRun) return;
+  const cfg = tjConfig();
+  state.trajCursor = -1;
+  state.traj = cfg.err ? null : planTrajectory(cfg, currentAngles());
+  const T = state.traj;
+  if (cfg.err) tjMessage('err', cfg.err);
+  else if (!T.ok) tjMessage('err', 'Không chạy được quỹ đạo này. ' + T.err);
+  else {
+    const plan = T.pts[T.pts.length - 1].t;
+    const zmin = Math.min(...T.pts.map(s => s.P[2]));
+    tjMessage('ok',
+      `Quỹ đạo hợp lệ: ${T.pts.length} điểm mẫu, Z thấp nhất ${fmt(zmin, 1)} mm.\n` +
+      `Thời gian quy hoạch: ${fmt(plan, 1)} s. Robot cần khoảng ${fmt(T.ms / 1000, 1)} s nếu chạy liên tục, chưa kể đoạn đi tới điểm đầu.\n` +
+      (T.late ? `Robot không kịp ${T.late}/${T.pts.length - 1} bước nên sẽ chạy chậm hơn quy hoạch (đường đi không đổi).\n` : '') +
+      `Lệch đường đi giữa hai mẫu: tối đa ${fmt(T.dev, 2)} mm.`);
+  }
+  updateTjButtons();
+  drawTraj();
+  drawWsMarkers();
+}
+
+const TJ_COLORS = ['#2f6fdb', '#c62828', '#1e8e4e', '#b07a00', '#7b3fb5', '#0b8a99'];
+function plotLines(id, series, equal, cur) {
+  const c = $(id), g = c.getContext('2d'), W = c.width, H = c.height;
+  const L = 52, R = 14, T = 24, B = 26;
+  g.fillStyle = '#fafbfd'; g.fillRect(0, 0, W, H);
+  if (!series.length) return;
+  const all = k => series.flatMap(s => s[k]);
+  let [x0, x1, y0, y1] = [Math.min(...all('xs')), Math.max(...all('xs')), Math.min(...all('ys')), Math.max(...all('ys'))];
+  if (x1 - x0 < 1e-6) { x0 -= 1; x1 += 1; }
+  if (y1 - y0 < 1e-6) { y0 -= 1; y1 += 1; }
+  let sx = (W - L - R) / (x1 - x0), sy = (H - T - B) / (y1 - y0);
+  if (equal) {
+    const s = Math.min(sx, sy), cx = (x0 + x1) / 2, cy = (y0 + y1) / 2;
+    sx = sy = s;
+    x0 = cx - (W - L - R) / 2 / s; x1 = cx + (W - L - R) / 2 / s;
+    y0 = cy - (H - T - B) / 2 / s; y1 = cy + (H - T - B) / 2 / s;
+  }
+  const px = x => L + (x - x0) * sx, py = y => H - B - (y - y0) * sy;
+  g.font = '11px Segoe UI'; g.lineWidth = 1;
+  for (let k = 0; k <= 4; k++) {
+    const x = x0 + (x1 - x0) * k / 4, y = y0 + (y1 - y0) * k / 4;
+    g.strokeStyle = '#e8ebf1';
+    g.beginPath(); g.moveTo(px(x), T); g.lineTo(px(x), H - B); g.moveTo(L, py(y)); g.lineTo(W - R, py(y)); g.stroke();
+    g.fillStyle = '#6b7585';
+    g.textAlign = 'center'; g.fillText(fmt(x, 1), Math.min(px(x), W - R - 10), H - 9);
+    g.textAlign = 'right'; g.fillText(fmt(y, 1), L - 6, py(y) + 4);
+  }
+  g.textAlign = 'left';
+  series.forEach((s, i) => {
+    g.strokeStyle = s.color; g.lineWidth = 2; g.beginPath();
+    s.xs.forEach((x, k) => { if (k) g.lineTo(px(x), py(s.ys[k])); else g.moveTo(px(x), py(s.ys[k])); });
+    g.stroke();
+    if (s.name) { g.fillStyle = s.color; g.fillText(s.name, L + 4 + i * 34, 15); }
+  });
+  if (cur >= 0) series.forEach(s => drawDot(g, [px(s.xs[cur]), py(s.ys[cur])], s.color, 4));
+}
+function drawTraj() {
+  window.update3D?.();
+  const T = state.traj, cur = state.trajCursor;
+  const P = T ? T.pts.map(s => s.P) : [], t = T ? T.pts.map(s => s.t) : [];
+  const col = k => P.map(v => v[k]);
+  plotLines('tjXY', T ? [{ xs: col(0), ys: col(1), color: '#e07b00' }] : [], true, cur);
+  plotLines('tjXZ', T ? [{ xs: col(0), ys: col(2), color: '#e07b00' }] : [], true, cur);
+  plotLines('tjPt', T ? ['X', 'Y', 'Z'].map((n, k) => ({ xs: t, ys: col(k), color: TJ_COLORS[k], name: n })) : [], false, cur);
+  plotLines('tjQt', T && T.ok ? JOINTS.map((_, i) => ({ xs: t, ys: T.qs.map(q => q[i]), color: TJ_COLORS[i], name: 'q' + (i + 1) })) : [], false, cur);
+}
+
+const sleep = ms => new Promise(r => setTimeout(r, ms));
+function tjBegin(mode) { state.trajRun = mode; state.trajStop = false; updateTjButtons(); }
+function tjEnd() { state.trajRun = null; updateTjButtons(); }
+
+async function simTraj() {
+  const T = state.traj;
+  tjBegin('sim');
+  const t0 = performance.now();
+  for (let k = 0; k < T.pts.length && !state.trajStop; k++) {
+    await sleep(Math.max(0, T.pts[k].t * 1000 - (performance.now() - t0)));
+    state.trajCursor = k;
+    drawTraj();
+  }
+  tjEnd();
+}
+const fmtQ = q => q.map(v => fmt(v, 2)).join(' ');
+async function runTraj() {
+  const T = state.traj;
+  if (!writer) { tjMessage('err', 'Chưa kết nối cổng COM.'); return; }
+  if (state.pending) { tjMessage('err', 'ESP32 đang thực hiện lệnh trước.'); return; }
+  if (state.locked === false) { tjMessage('err', 'Driver đang mở khóa. Bấm "Khóa (L)" trước.'); return; }
+  if (!confirm('Robot sẽ đi tới điểm đầu rồi chạy hết quỹ đạo. Vùng quanh tay robot đã trống chưa?')) return;
+
+  tjBegin('robot');
+  state.trajPhase = 'load';
+  const n = T.qs.length - 1;
+  const total = T.pts[T.pts.length - 1].t * 1000;
+  let err = null;
+  try {
+    let r = await runCmd('J ' + fmtQ(T.qs[0]), 120000);
+    if (!r.ok) throw new Error(r.err || 'J bị từ chối');
+    r = await runCmd('TB ' + n);
+    if (!r.ok) throw new Error(r.err || 'TB bị từ chối');
+    for (let k = 1; k <= n && !state.trajStop; k++) {
+      const dt = (T.pts[k].t - T.pts[k - 1].t) * 1000;
+      r = await runCmd(`TP ${fmtQ(T.qs[k])} ${fmt(dt, 1)}`);
+      if (!r.ok) throw new Error(r.err || 'TP bị từ chối');
+      tjMessage('', `Đang nạp điểm ${k}/${n}…`);
+    }
+    if (!state.trajStop) {
+      state.trajPhase = 'run';
+      tjMessage('', 'Robot đang chạy quỹ đạo…');
+      r = await runCmd('TR', total + 30000);
+      if (!r.ok) throw new Error(r.err || 'TR bị từ chối');
+    }
+  } catch (e) { err = e.message; }
+  state.trajPhase = null;
+  if (err) tjMessage('err', 'Lỗi: ' + err + '. Robot có thể đã dừng giữa chừng; xem nhật ký.');
+  else if (state.trajStop) tjMessage('', 'Đã dừng. Robot dừng ngay sau xung hiện tại. Đọc P để kiểm tra vị trí trước khi chạy tiếp.');
+  else tjMessage('ok', `Đã chạy xong ${T.qs.length} điểm, khoảng ${fmt(total / 1000, 1)} s.`);
+  tjEnd();
+}
+function cpJointIndex() { return parseInt($('cpJoint').value, 10); }
+function cpCustomValue() { return Math.abs(parseFloat($('cpCustom').value)); }
+function refreshCp() {
+  const i = cpJointIndex();
+  $('cpCur').textContent = state.cur ? fmt(state.cur[i], 2) + '°' : '–';
+  const v = cpCustomValue(), ok = isFinite(v) && v > 0;
+  $('cpCustom').classList.toggle('invalid', !ok);
+  $('cpCustomMinus').textContent = '−' + (ok ? fmt(v, 2) : '?') + '°';
+  $('cpCustomPlus').textContent = '+' + (ok ? fmt(v, 2) : '?') + '°';
+  $('cpCustomMinus').disabled = $('cpCustomPlus').disabled = !ok;
+}
+async function compensate(delta) {
+  const i = cpJointIndex();
+  if (state.cur) {
+    const t = state.cur[i] + delta;
+    if (t < JOINTS[i].min || t > JOINTS[i].max) {
+      $('cpMsg').className = 'result err';
+      $('cpMsg').textContent = `Không bù được: khớp ${i + 1} sẽ ở ${fmt(t, 2)}°, ngoài giới hạn [${JOINTS[i].min}, ${JOINTS[i].max}]°.`;
+      return;
+    }
+  }
+  $('cpMsg').className = 'result';
+  $('cpMsg').textContent = `Đang bù khớp ${i + 1}…`;
+  const ok = await exec(`M${i + 1} ${fmt(delta, 2)}`);
+  $('cpMsg').className = 'result ' + (ok ? 'ok' : 'err');
+  $('cpMsg').textContent = ok
+    ? `Đã bù khớp ${i + 1} ${delta > 0 ? '+' : ''}${fmt(delta, 2)}°. Góc hiện tại: ${state.cur ? fmt(state.cur[i], 2) + '°' : '(đọc P để xem)'}.`
+    : 'Bù không thành công: xem thông báo ở mục 3.';
+  refreshCp();
+}
+function buildCp() {
+  $('cpJoint').innerHTML = JOINTS.map((j, i) => `<option value="${i}">${j.name}</option>`).join('');
+  $('cpJoint').addEventListener('change', refreshCp);
+  $('cpCustom').addEventListener('input', refreshCp);
+  document.querySelectorAll('[data-cp]').forEach(b => { b.onclick = () => compensate(parseFloat(b.dataset.cp)); });
+  $('cpCustomMinus').onclick = () => compensate(-cpCustomValue());
+  $('cpCustomPlus').onclick = () => compensate(cpCustomValue());
+  refreshCp();
+}
+
+const JG_BASE_DPS = 30;
+const JG_DEADZONE = 0.15;
+const JG_SEND_MS = 50;
+const jogCap = i => Math.min(JG_BASE_DPS, 1000 / PULSE_PER_DEG[i]);
+
+function jogPad() {
+  const pads = navigator.getGamepads ? navigator.getGamepads() : [];
+  for (const p of pads) if (p && p.connected) return p;
+  return null;
+}
+function jogDz(v) {
+  const a = Math.abs(v);
+  return a < JG_DEADZONE ? 0 : Math.sign(v) * (a - JG_DEADZONE) / (1 - JG_DEADZONE);
+}
+function jogTargets(pad) {
+  if (!pad || !pad.buttons[5] || !pad.buttons[5].pressed) return [0, 0, 0, 0, 0, 0];
+  const ax = i => jogDz(pad.axes[i] || 0);
+  const bv = i => (pad.buttons[i] ? pad.buttons[i].value : 0);
+  const raw = [ax(0), -ax(1), -ax(3), ax(2), bv(7) - bv(6), bv(15) - bv(14)];
+  const pct = Math.min(100, Math.max(1, parseFloat($('jgPct').value) || 0)) / 100;
+  return raw.map((v, i) => Math.max(-jogCap(i), Math.min(jogCap(i), v * pct * JG_BASE_DPS)));
+}
+function updateJogButtons() {
+  $('btnJogStart').disabled = state.jog;
+  $('btnJogStop').disabled = !state.jogSending;
+}
+function jogZero() {
+  if (state.jogSending && writer) writer.write(enc.encode('V 0 0 0 0 0 0\n')).catch(() => {});
+}
+function jogTick() {
+  const pad = jogPad();
+  $('jgPad').textContent = pad ? 'Đã nhận: ' + pad.id.slice(0, 50) : 'Chưa thấy tay cầm (bấm một nút trên tay cầm)';
+  if (!state.jogSending || !writer) return;
+  const v = jogTargets(pad);
+  $('jgVel').textContent = v.map(x => fmt(x, 1)).join(', ');
+  writer.write(enc.encode('V ' + v.map(x => fmt(x, 2)).join(' ') + '\n')).catch(() => {});
+}
+async function startJog() {
+  if (state.jog) return;
+  $('jgErr').textContent = '';
+  if (!writer) { $('jgErr').textContent = 'Chưa kết nối cổng COM.'; return; }
+  if (state.pending) { $('jgErr').textContent = 'ESP32 đang thực hiện lệnh trước.'; return; }
+  if (state.locked === false) { $('jgErr').textContent = 'Driver đang mở khóa. Bấm "Khóa (L)" trước.'; return; }
+  if (!jogPad()) { $('jgErr').textContent = 'Chưa thấy tay cầm. Bấm một nút trên tay cầm rồi thử lại.'; return; }
+
+  pvClear();
+  state.jog = true; state.jogSending = true;
+  updateJogButtons();
+  const r = await runCmd('JG', 86400000).catch(e => ({ ok: false, err: e.message }));
+  state.jog = false; state.jogSending = false;
+  updateJogButtons();
+  $('jgVel').textContent = '–';
+  if (!r.ok) $('jgErr').textContent = 'Tay cầm dừng: ' + (r.err || 'lỗi');
+}
+function stopJog() {
+  if (!state.jog) return;
+  state.jogSending = false;
+  updateJogButtons();
+  if (writer) writer.write(enc.encode('S\n')).catch(() => {});
+}
+function buildJog() {
+  $('jgCap').textContent = 'Ở 100 %: ' + JOINTS.map((_, i) => `K${i + 1} ${fmt(jogCap(i), 1)}°/s`).join(', ');
+  $('btnJogStart').onclick = startJog;
+  $('btnJogStop').onclick = stopJog;
+  setInterval(jogTick, JG_SEND_MS);
+  document.addEventListener('visibilitychange', () => { if (document.hidden) jogZero(); });
+  window.addEventListener('gamepaddisconnected', jogZero);
+  updateJogButtons();
+}
+
+buildCp();
+buildJog();
+buildJointRows();
+buildWorkspace();
+['ikX', 'ikY', 'ikZ', 'ikRoll', 'ikPitch', 'ikYaw'].forEach(id => $(id).addEventListener('input', () => {
+  calcIK();
+  drawWsMarkers();
+}));
+updateFK();
+calcIK();
+setConnected(false);
+setLocked(null);
+
+$('btnSendJ').onclick = sendJ;
+$('fkCap').textContent = 'Ở 100 %: ' + PULSE_PER_DEG.map((p, i) => `K${i + 1} ${fmt(1000 / STEP_MS / p, 1)}°/s`).join(', ');
+$('fkPct').addEventListener('input', onFkPct);
+$('btnFkPreview').onclick = () => pvFromInputs(true);
+$('btnIkPreview').onclick = pvFromIk;
+$('btnPvPlay').onclick = pvPlay;
+$('btnPvSend').onclick = pvSend;
+$('btnPvCancel').onclick = pvClear;
+pvRender();
+$('btnSvSave').onclick = svSave;
+$('svName').addEventListener('keydown', e => { if (e.key === 'Enter') svSave(); });
+svLoad();
+svRender();
+$('btnHome').onclick = () => { setJointInputs([0, 0, 0, 0, 0, 0]); sendJ(); };
+$('btnCopyCur').onclick = () => { if (state.cur) { setJointInputs(state.cur); pvClear(); } else showCmdError('Chưa đọc được góc từ robot. Bấm "Đọc P".'); };
+$('btnIkFromFk').onclick = ikFromFk;
+$('btnIkCalc').onclick = calcIK;
+$('btnIkSend').onclick = sendIK;
+$('ikSolWrap').addEventListener('change', e => {
+  if (e.target.name === 'ikSol') { state.ikSel = parseInt(e.target.value, 10); updateIkSendBtn(); pvFromIk(); }
+});
+buildTjTable();
+calcTraj();
+$('tjType').addEventListener('change', () => { buildTjTable(); calcTraj(); });
+['tjH', 'tjLaps', 'tjN', 'tjR', 'tjArcs'].forEach(id => $(id).addEventListener('change', calcTraj));
+$('tjTable').addEventListener('change', e => {
+  TJ_VALUES[e.target.dataset.pt][+e.target.dataset.i] = parseFloat(e.target.value);
+  calcTraj();
+});
+$('tjTable').addEventListener('click', e => {
+  const n = e.target.dataset.take;
+  if (!n) return;
+  const { p, R } = fk(jointInputs());
+  [...p, ...rToRpy(R)].forEach((v, i) => { TJ_VALUES[n][i] = +v.toFixed(3); });
+  buildTjTable(); calcTraj();
+});
+$('btnTjPlan').onclick = calcTraj;
+$('btnTjSim').onclick = simTraj;
+$('btnTjRun').onclick = runTraj;
+$('btnTjStop').onclick = () => {
+  state.trajStop = true;
+  if (state.trajPhase === 'run' && writer) writer.write(enc.encode('S\n')).catch(() => {});
+};
+$('btnRead').onclick = () => exec('P');
+$('btnLock').onclick = () => exec('L');
+$('btnUnlock').onclick = () => exec('U');
+$('btnZero').onclick = () => { if (confirm('Đặt vị trí hiện tại của tay robot làm góc 0 (cả 6 khớp)?')) exec('Z'); };
+</script>
+<script type="importmap">
+{ "imports": {
+    "three": "https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js",
+    "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/"
+} }
+</script>
+<script type="module">
+import * as THREE from 'three';
+import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+
+const hmi = document.getElementById('hmi');
+function fitHmi() {
+  const s = Math.min(innerWidth / 1920, innerHeight / 1080);
+  const dx = (innerWidth - 1920 * s) / 2, dy = (innerHeight - 1080 * s) / 2;
+  hmi.style.transform = `translate(${dx}px, ${dy}px) scale(${s})`;
+}
+addEventListener('resize', fitHmi);
+fitHmi();
+
+function showScreen(id) {
+  document.querySelectorAll('.screen').forEach(s => s.classList.toggle('active', s.id === id));
+  document.querySelectorAll('[data-go]').forEach(b => b.classList.toggle('active', b.dataset.go === id));
+}
+document.querySelectorAll('[data-go]').forEach(b => b.addEventListener('click', () => showScreen(b.dataset.go)));
+
+document.getElementById('btnEstop').addEventListener('click', () => {
+  state.trajStop = true;
+  state.moveStop = true;
+  pvClear();
+  if (writer) {
+    writer.write(enc.encode('S\n')).catch(() => {});
+    log('--- DỪNG KHẨN CẤP: đã gửi S\n');
+  } else {
+    log('--- DỪNG KHẨN CẤP: chưa kết nối, chỉ dừng mô phỏng\n');
+  }
+});
+
+// Ten node trong GLB lech mot bac: 'J2' la khau 1 (quay theo khop 1), ..., 'orbit J6' la khau 5
+const GLB_SLOT = { 'Base': 0, 'J2': 1, 'J3': 2, 'J4': 3, 'J5': 4, 'orbit J6': 5, 'orbit_J6': 5 };
+const statusEl = document.getElementById('glbStatus');
+const holder = document.getElementById('view3d');
+const renderer = new THREE.WebGLRenderer({ antialias: true });
+renderer.setPixelRatio(window.devicePixelRatio);
+holder.appendChild(renderer.domElement);
+const scene = new THREE.Scene();
+scene.background = new THREE.Color(0x0d1218);
+const camera = new THREE.PerspectiveCamera(40, 1, 1, 5000);
+camera.up.set(0, 0, 1);
+camera.position.set(950, -950, 650);
+const controls = new OrbitControls(camera, renderer.domElement);
+controls.target.set(0, 0, 300);
+controls.update();
+scene.add(new THREE.AmbientLight(0xffffff, 0.75));
+const sun = new THREE.DirectionalLight(0xffffff, 0.9);
+sun.position.set(500, -500, 900);
+scene.add(sun);
+const grid = new THREE.GridHelper(1000, 20, 0x2c3a50, 0x1b2535);
+grid.rotation.x = Math.PI / 2;
+scene.add(grid);
+scene.add(new THREE.AxesHelper(150));
+const toolMark = new THREE.Mesh(
+  new THREE.SphereGeometry(8, 16, 12),
+  new THREE.MeshStandardMaterial({ color: 0x22c55e, roughness: 0.5 }));
+
+function resize() {
+  const w = holder.clientWidth, h = holder.clientHeight;
+  if (!w || !h) return;
+  renderer.setSize(w, h, false);
+  camera.aspect = w / h;
+  camera.updateProjectionMatrix();
+}
+new ResizeObserver(resize).observe(holder);
+
+const toM4 = T => new THREE.Matrix4().set(
+  T[0][0], T[0][1], T[0][2], T[0][3],
+  T[1][0], T[1][1], T[1][2], T[1][3],
+  T[2][0], T[2][1], T[2][2], T[2][3],
+  T[3][0], T[3][1], T[3][2], T[3][3]);
+
+const slots = Array.from({ length: 7 }, () => {
+  const g = new THREE.Group();
+  g.matrixAutoUpdate = false;
+  scene.add(g);
+  return g;
+});
+// Truc quay do tren CAD (mm), da xoay CAD -90 do quanh Z de cang tay huong +X nhu q = 0.
+// rest = goc khop cua tu the ve trong CAD (mat bich huong xuong, tuc q5 = -90)
+const CAD_D0 = 14.36, CAD_L2 = 250.12, CAD_ELBOW = L0 + L1;
+const AXES = [
+  { p: [0, 0, 0], d: [0, 0, 1], rest: 0 },
+  { p: [0, 0, L0], d: [0, -1, 0], rest: 0 },
+  { p: [0, 0, CAD_ELBOW], d: [0, -1, 0], rest: 0 },
+  { p: [0, -CAD_D0, CAD_ELBOW], d: [1, 0, 0], rest: 0 },
+  { p: [CAD_L2, -CAD_D0, CAD_ELBOW], d: [0, -1, 0], rest: -90 },
+  { p: [CAD_L2, -CAD_D0, CAD_ELBOW], d: [0, 0, -1], rest: 0 },
+];
+const toolAxes = new THREE.AxesHelper(60);
+toolAxes.rotation.x = Math.PI;
+toolMark.position.set(CAD_L2, -CAD_D0, CAD_ELBOW - L3);
+toolAxes.position.copy(toolMark.position);
+slots[6].add(toolMark, toolAxes);
+
+new GLTFLoader().loadAsync('Robot.glb').then(gltf => {
+  const root = new THREE.Group();
+  root.rotation.set(Math.PI / 2, 0, -Math.PI / 2, 'ZYX');
+  root.scale.setScalar(1000);
+  root.add(gltf.scene);
+  scene.add(root);
+  root.updateMatrixWorld(true);
+  const found = new Set();
+  const done = new Set();
+  root.traverse(obj => {
+    if (done.has(obj) || !(obj.name in GLB_SLOT)) return;
+    const k = GLB_SLOT[obj.name];
+    obj.traverse(m => {
+      done.add(m);
+      if (!m.isMesh) return;
+      slots[k].add(new THREE.Mesh(m.geometry.clone().applyMatrix4(m.matrixWorld), m.material.clone()));
+    });
+    found.add(obj.name);
+  });
+  scene.remove(root);
+  statusEl.textContent = `Đã nạp Robot.glb (${[...found].join(', ')}).`;
+  update3D();
+}).catch(err => {
+  statusEl.textContent = 'Không nạp được Robot.glb: ' + err.message + ' (mở qua máy chủ cục bộ, không mở trực tiếp file)';
+});
+
+function poseQ() {
+  const T = state.traj;
+  if (state.trajRun === 'sim' && T && T.ok && state.trajCursor >= 0 && T.qs[state.trajCursor]) {
+    return T.qs[state.trajCursor];
+  }
+  const pv = pvPose();
+  if (pv) return pv;
+  if (state.cur) return state.cur;
+  const q = jointInputs();
+  return q.every(Number.isFinite) ? q : [0, 0, 0, 0, 0, 0];
+}
+
+function update3D() {
+  const q = poseQ();
+  const M = new THREE.Matrix4();
+  AXES.forEach((ax, i) => {
+    const p = new THREE.Vector3(...ax.p);
+    const ang = THREE.MathUtils.degToRad(q[i] - ax.rest);
+    M.multiply(new THREE.Matrix4().makeTranslation(p.x, p.y, p.z))
+      .multiply(new THREE.Matrix4().makeRotationAxis(new THREE.Vector3(...ax.d), ang))
+      .multiply(new THREE.Matrix4().makeTranslation(-p.x, -p.y, -p.z));
+    slots[i + 1].matrix.copy(M);
+    slots[i + 1].matrixWorldNeedsUpdate = true;
+  });
+}
+window.update3D = update3D;
+window.poseQ = poseQ;
+
+function animate() {
+  if (holder.clientWidth > 0) {
+    controls.update();
+    renderer.render(scene, camera);
+  }
+  requestAnimationFrame(animate);
+}
+resize();
+animate();
+update3D();
+</script>
+</body>
+</html>
