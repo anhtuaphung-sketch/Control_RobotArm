@@ -49,6 +49,20 @@
   .s3 { height:100%; display:grid; grid-template-columns:540px 1fr; gap:12px; min-height:0; }
   .s3-left { display:flex; flex-direction:column; gap:12px; min-height:0; }
   .pnl-traj { flex:0 1 auto; min-height:0; overflow-y:auto; }
+  /* Cua so quy dao mau: de len 2 do thi hang tren, van thay quy dao (X, Y), (X, Z) va cot dieu khien */
+  #tjSug { display:none; position:absolute; left:564px; top:12px; width:892px; height:450px; z-index:5; flex-direction:column;
+           border-color:var(--accent); box-shadow:0 10px 40px rgba(0,0,0,.6); }
+  #tjSug.open { display:flex; }
+  #sgList { flex:1; min-height:0; overflow-y:auto; display:grid; grid-template-columns:1fr 1fr; gap:0 20px; align-content:start; }
+  .sg-it { display:flex; align-items:center; gap:8px; padding:4px 4px 4px 10px; border-bottom:1px solid var(--line); line-height:1.3; }
+  .sg-it > div { flex:1; }
+  .sg-it .lim { white-space:normal; font-size:12px; }
+  .sg-it button { white-space:nowrap; }
+  .sg-it.sel { box-shadow:inset 3px 0 0 var(--accent); }
+  #tjTable button { white-space:nowrap; min-height:34px; }
+  #tjTable td:first-child { white-space:nowrap; }
+  .pnl-traj .btns { gap:6px; }
+  .pnl-traj .btns button { padding:6px 10px; }
   .pnl-log { flex:1; min-height:0; display:flex; flex-direction:column; }
   .pnl-log pre { flex:1; min-height:0; margin:0; }
   .s3-right { display:grid; grid-template-columns:repeat(3, 1fr); grid-template-rows:1fr 1fr; gap:12px; min-height:0; }
@@ -79,6 +93,10 @@
   select { font:inherit; min-height:38px; padding:4px 8px; border:1px solid #334158; border-radius:8px; background:var(--panel2); color:var(--ink); }
   input[type=number].invalid { border-color:var(--bad); background:#2a1416; }
   input[type=range] { width:100%; accent-color:var(--accent); }
+  #jgSec { position:relative; }
+  .help { position:absolute; right:12px; top:12px; min-height:30px; width:30px; padding:0; border-radius:50%; font-weight:700; }
+  .jg-help { display:none; margin:0 0 10px; padding:10px 12px; border-radius:9px; background:var(--panel2); border:1px solid var(--line); font-size:14px; line-height:1.8; }
+  .jg-help.open { display:block; }
   .lim { color:var(--muted); font-size:13px; white-space:nowrap; }
   .readout { display:grid; grid-template-columns:auto 1fr; gap:6px 12px; font-family:Consolas, monospace; font-size:15px; margin-top:8px; }
   .readout span { color:var(--muted); font-family:"Segoe UI", sans-serif; }
@@ -96,6 +114,21 @@
   .pv-tag { position:absolute; left:10px; top:10px; padding:5px 12px; border-radius:8px; font-size:14px; font-weight:700; background:rgba(24,33,45,.85); color:var(--muted); pointer-events:none; }
   .pv-tag.on { background:var(--warn); color:#241600; }
   .result.pv { border-color:var(--warn); color:#ffe0ac; }
+  /* Cua so sua diem da luu: nam duoi khung 3D de van thay mo hinh */
+  #svEdit, #jtEdit { display:none; position:absolute; left:584px; bottom:12px; width:734px; max-height:484px; overflow-y:auto; z-index:5;
+            border-color:var(--accent); box-shadow:0 10px 40px rgba(0,0,0,.6); }
+  #svEdit.open, #jtEdit.open { display:block; }
+  #jtEdit { width:560px; }
+  #jtEdit .ed-f label { width:120px; }
+  .jt-name { cursor:pointer; color:var(--accent); text-decoration:underline; }
+  .ed-grid { display:grid; grid-template-columns:190px 260px 1fr; gap:16px; }
+  .ed-grid h3 { margin:0 0 6px; font-size:14px; color:var(--accent); font-weight:600; }
+  .ed-f { display:flex; align-items:center; gap:6px; margin-bottom:5px; font-size:14px; }
+  .ed-f label { width:52px; color:var(--muted); }
+  .ed-f input { width:88px !important; min-height:34px !important; }
+  .ed-mv .ed-f label { width:92px; }
+  .sv-info { cursor:pointer; }
+  .sv-info:hover div:first-child, tr.editing .sv-info div:first-child { color:var(--accent); }
   details.bu { margin-top:12px; border-top:1px solid var(--line); padding-top:10px; }
   details.bu summary { cursor:pointer; font-weight:600; color:var(--muted); margin-bottom:8px; }
 </style>
@@ -133,7 +166,6 @@
     </table>
     <div class="row" style="margin-top:8px">
       <label>Tốc độ tối đa (%)</label><input type="number" id="fkPct" min="1" max="100" step="1" value="100">
-      <span class="lim" id="fkCap" style="white-space:normal; flex:1"></span>
     </div>
     <div class="btns">
       <button id="btnFkPreview">▶ Xem trước 3D</button>
@@ -147,7 +179,6 @@
       <span>Pitch (quanh Y)</span><b id="fkPitch">–</b>
       <span>Yaw (quanh Z)</span><b id="fkYaw">–</b>
     </div>
-    <p class="wsleg" id="fkNote"></p>
     <div class="err-text" id="fkErr"></div>
   </section>
           <section>
@@ -157,15 +188,19 @@
       <button id="btnSvSave" class="primary">Lưu điểm</button>
     </div>
     <div style="overflow-x:auto; margin-top:8px"><table id="svTable"></table></div>
+    <div class="btns">
+      <button id="btnSvPlay" disabled>▶ Chạy thử tất cả trên mô hình</button>
+      <button id="btnSvRun" class="primary" disabled>Chạy robot theo thứ tự</button>
+    </div>
     <div class="err-text" id="svErr"></div>
-    <p class="wsleg" id="svMsg">Lưu 6 góc đang có ở bảng FK phía trên.</p>
+    <p class="wsleg" id="svMsg">Lưu 6 góc đang có ở bảng FK phía trên (tự cập nhật sau mỗi lần robot chạy xong). Nhấn vào một điểm để sửa.</p>
   </section>
         </div>
         <div class="col">
           <section class="pnl-3d">
-          <h2>Mô hình 3D (Robot.glb)</h2>
+          <h2>Mô hình 3D</h2>
           <div id="view3d"><span id="pvTag" class="pv-tag">Tư thế robot</span></div>
-          <p id="glbStatus" class="hint">Đang nạp Robot.glb…</p>
+          <p id="glbStatus" class="hint"></p>
         </section>
           <section>
     <h2>Xem trước trên mô hình 3D</h2>
@@ -232,15 +267,19 @@
     <div class="result" id="ikResult">Chưa tính.</div>
     <div id="ikSolWrap" style="margin-top:10px; overflow-x:auto"></div>
   </section>
-          <section>
+          <section id="jgSec">
     <h2>Điều khiển bằng tay cầm</h2>
-    <div class="hint" style="line-height:1.8">
-      Cần trái ← → : Khớp 1 &nbsp;|&nbsp; Cần trái ↑ ↓ : Khớp 2 &nbsp;|&nbsp; Cần phải ↑ ↓ : Khớp 3 &nbsp;|&nbsp; Cần phải ← → : Khớp 4<br>
-      LT/RT : Khớp 5 (RT tăng, LT giảm) &nbsp;|&nbsp; D-pad ← → : Khớp 6 &nbsp;|&nbsp; Giữ RB : cho phép chuyển động
+    <button id="btnJgHelp" class="help" title="Chỉ dẫn điều hướng" aria-expanded="false">?</button>
+    <div class="jg-help" id="jgHelp">
+      Cần trái ← → : Khớp 1 &nbsp;|&nbsp; Cần trái ↑ ↓ : Khớp 2<br>
+      Cần phải ↑ ↓ : Khớp 3 &nbsp;|&nbsp; Cần phải ← → : Khớp 4<br>
+      LT/RT : Khớp 5 (RT tăng, LT giảm)<br>
+      D-pad ← → : Khớp 6<br>
+      Giữ RB : cho phép chuyển động<br>
+      <span id="jgCap"></span>
     </div>
     <div class="row">
       <label>Tốc độ tối đa (%)</label><input type="number" id="jgPct" min="1" max="100" step="1" value="30">
-      <span class="lim" id="jgCap"></span>
     </div>
     <div class="btns">
       <button id="btnJogStart" class="primary">Bật tay cầm (JG)</button>
@@ -254,9 +293,50 @@
   </section>
         </div>
       </div>
+      <section id="svEdit">
+        <h2 id="edTitle"></h2>
+        <div class="ed-grid">
+          <div><h3>Điểm đầu cuối</h3><div id="edPose"></div></div>
+          <div><h3>Góc quay các khớp</h3><div id="edJoints"></div></div>
+          <div class="ed-mv"><h3>Chuyển động tới điểm này</h3>
+            <div class="ed-f"><label>Tốc độ</label><input type="number" id="edSpeed" min="1" max="100" step="1"> %</div>
+            <div class="ed-f"><label>Tăng tốc</label><input type="number" id="edAcc" min="0" max="10" step="0.1"> s</div>
+            <div class="ed-f"><label>Giảm tốc</label><input type="number" id="edDec" min="0" max="10" step="0.1"> s</div>
+            <p class="wsleg" id="edInfo"></p>
+          </div>
+        </div>
+        <div class="err-text" id="edErr"></div>
+        <div class="btns" style="margin-top:4px">
+          <button id="btnEdPlay">▶ Chạy thử trên mô hình</button>
+          <button id="btnEdSave" class="primary">Lưu thay đổi</button>
+          <button id="btnEdClose">Đóng</button>
+        </div>
+      </section>
+      <section id="jtEdit">
+        <h2 id="jtTitle"></h2>
+        <div class="ed-f"><label>Tốc độ tối đa</label><input type="number" id="jtV" min="0.1" step="any"> °/s <span class="lim" id="jtVMax"></span></div>
+        <div class="ed-f"><label>Tăng tốc</label><input type="number" id="jtA" min="0" step="any"> °/s² <span class="lim">0 = không giới hạn</span></div>
+        <div class="ed-f"><label>Giảm tốc</label><input type="number" id="jtD" min="0" step="any"> °/s² <span class="lim">0 = không giới hạn</span></div>
+        <p class="wsleg" id="jtInfo"></p>
+        <div class="err-text" id="jtErr"></div>
+        <div class="btns">
+          <button id="btnJtSave" class="primary">Lưu</button>
+          <button id="btnJtReset">Về mặc định</button>
+          <button id="btnJtClose">Đóng</button>
+        </div>
+      </section>
     </div>
 
     <div id="scr3" class="screen">
+          <section id="tjSug">
+    <h2 id="sgTitle"></h2>
+    <p class="hint" id="sgNote"></p>
+    <div id="sgList"></div>
+    <div class="btns">
+      <button id="btnSgNew">Đề xuất mẫu khác</button>
+      <button id="btnSgClose">Đóng</button>
+    </div>
+  </section>
       <div class="s3">
         <div class="s3-left">
           <section class="pnl-traj">
@@ -267,19 +347,26 @@
         <option value="p2">2 điểm: A → B → A</option>
         <option value="p3">3 điểm: A → B → C → A</option>
         <option value="circle">Đường tròn</option>
+        <option value="line">Line: A → B (một chiều)</option>
+        <option value="pline">Pline: đường gấp khúc</option>
+        <option value="quad">Tứ giác: A → B → C → D → A</option>
+        <option value="hex">Lục giác đều</option>
+        <option value="pick">Pick and Place</option>
       </select>
       <label id="tjHLabel">Thời gian mỗi đoạn (s)</label><input type="number" id="tjH" min="0.1" step="0.5" value="2">
-      <label>Số lần lặp</label><input type="number" id="tjLaps" min="1" max="10" step="1" value="2">
+      <span id="tjLapsOpt"><label>Số lần lặp</label> <input type="number" id="tjLaps" min="1" max="10" step="1" value="2"></span>
       <label id="tjNLabel">Số điểm mẫu mỗi đoạn</label><input type="number" id="tjN" min="4" max="100" step="1" value="30">
-      <span id="tjCircleOpts">
-        <label>Bán kính (mm)</label><input type="number" id="tjR" min="1" step="1" value="30">
-        <label title="Chia vòng tròn thành n cung, robot dừng ở cuối mỗi cung (n_point trong PDF)">Số cung n</label><input type="number" id="tjArcs" min="1" max="50" step="1" value="1">
-      </span>
+      <span id="tjROpt"><label id="tjRLabel">Bán kính (mm)</label> <input type="number" id="tjR" min="1" step="1" value="30"></span>
+      <span id="tjArcsOpt"><label title="Chia vòng tròn thành n cung, robot dừng ở cuối mỗi cung (n_point trong PDF)">Số cung n</label> <input type="number" id="tjArcs" min="1" max="50" step="1" value="1"></span>
+      <span id="tjPtsOpt"><label>Số điểm (3–6)</label> <input type="number" id="tjPts" min="3" max="6" step="1" value="4"></span>
+      <span id="tjLiftOpt"><label title="Độ cao nâng lên phía trên điểm gắp và điểm đặt">Chiều cao nâng (mm)</label> <input type="number" id="tjLift" min="10" max="300" step="5" value="80"></span>
+      <span id="tjWaitOpt"><label title="Thời gian robot đứng yên tại điểm gắp và điểm đặt">Dừng ở A, B (s)</label> <input type="number" id="tjWait" min="0" max="10" step="0.5" value="0.5"></span>
     </div>
-    <div style="overflow-x:auto; margin-top:8px"><table id="tjTable"></table></div>
+    <div style="overflow:auto; max-height:260px; margin-top:8px"><table id="tjTable"></table></div>
     <div class="btns">
       <button id="btnTjPlan">Tính quỹ đạo</button>
       <button id="btnTjSim" disabled>Mô phỏng</button>
+      <button id="btnTjSug">Quỹ đạo mẫu</button>
       <button id="btnTjRun" class="primary" disabled>Chạy robot</button>
       <button id="btnTjStop" class="danger" disabled>Dừng</button>
     </div>
@@ -589,7 +676,9 @@ const state = {
   trajCursor: -1,
   trajRun: null,
   trajStop: false,
-  preview: null,   // xem truoc 3D: { src, from, to, ms, t0, sending }, t0 = null khi khong chay
+  preview: null,   // xem truoc 3D: { src, from, to, path, plans, segMs, names, ms, t0, sending }, t0 = null khi khong chay
+  seqRun: false,   // robot dang chay chuoi diem da luu
+  seqStop: false,  // da bam dung khan cap trong luc chay chuoi
   jog: false,
   jogSending: false,// dang gui V (tat truoc khi gui S)
   moveStop: false, // da bam dung khan cap trong luc gui lenh FK
@@ -620,7 +709,7 @@ function setJointInputs(q) {
 function buildJointRows() {
   $('jointRows').innerHTML = JOINTS.map((j, i) => `
     <tr>
-      <td>${j.name}</td>
+      <td class="jt-name" title="Nhấn để chỉnh tốc độ, tăng tốc và giảm tốc của khớp này">${j.name}</td>
       <td><input type="number" id="jn${i}" step="0.1" value="0"></td>
       <td style="width:45%"><input type="range" id="jr${i}" min="${j.min}" max="${j.max}" step="0.1" value="0"></td>
       <td class="lim">${j.min}° … ${j.max}°</td>
@@ -648,7 +737,6 @@ function updateFK() {
   $('fkPos').textContent = `${fmt(p[0], 1)}, ${fmt(p[1], 1)}, ${fmt(p[2], 1)}`;
   const rpy = rToRpy(R);
   ['fkRoll', 'fkPitch', 'fkYaw'].forEach((id, i) => { $(id).textContent = fmt(rpy[i], 2).replace(/^-180\.00$/, '180.00') + '°'; });
-  $('fkNote').textContent = isGimbal(R) ? 'Pitch = ±90°: Roll và Yaw không xác định riêng được, quy ước Yaw = 0.' : '';
   $('fkErr').textContent = '';
   if (state.cur) JOINTS.forEach((_, i) => { $('jc' + i).textContent = fmt(state.cur[i], 2) + '°'; });
   drawWsMarkers();
@@ -805,17 +893,86 @@ async function exec(line, timeoutMs) {
 // ===== TOC DO CHO PHAN FK =====
 // 100 % = toc do lenh J (khop nhanh nhat 1 xung moi STEP_MS)
 function fkPct() { return Math.min(100, Math.max(1, parseFloat($('fkPct').value) || 0)); }
-function fkMoveMs(from, to) { return moveMs(from, to) * 100 / fkPct(); }
-// Lenh J khong co tham so toc do: duoi 100 % thi gui quy dao 1 doan (TB / TP / TR) voi thoi gian dai hon.
-// TB can it nhat 2 diem nen diem dich duoc gui hai lan.
-async function sendFkMove(to) {
+// Chuyen dong toi 1 diem: speed (% cua o toc do FK), acc / dec = thoi gian (s) de len toi / ve tu toc do da dat
+const MV_DEFAULT = { speed: 100, acc: 0, dec: 0 };
+const MV_RANGE = { speed: [1, 100], acc: [0, 10], dec: [0, 10] };
+const mvValid = (k, v) => Number.isFinite(v) && v >= MV_RANGE[k][0] && v <= MV_RANGE[k][1];
+const mvOf = p => Object.fromEntries(Object.keys(MV_DEFAULT).map(k => [k, mvValid(k, p[k]) ? p[k] : MV_DEFAULT[k]]));
+const mvPct = mv => Math.max(1, fkPct() * mv.speed / 100);
+
+// Van toc hinh thang tinh theo so xung D cua khop di xa nhat. Don vi: xung, ms.
+// Quang duong ngan: giu nguyen gia toc, chi ha toc do dinh (hinh tam giac).
+// Ban xem truoc 3D va lenh gui robot deu dung ham nay.
+function mvPlan(from, to, pct, mv) {
+  const D = moveMs(from, to) / STEP_MS;
+  if (!(D > 0)) return { D: 0, v: 0, ta: 0, td: 0, sA: 0, sD: 0, ms: 0 };
+  // r[i] = xung khop i tren moi xung khop chinh. Gioi han tung khop (jtLim) doi thanh tran cho v, ta, td
+  const r = JOINTS.map((_, i) => Math.abs(Math.round(to[i] * PULSE_PER_DEG[i]) - Math.round(from[i] * PULSE_PER_DEG[i])) / D);
+  const lim = jtLim || JOINTS.map((_, i) => jtDefault(i));
+  let v = pct / 100 / STEP_MS, ta = mv.acc * 1000, td = mv.dec * 1000;
+  JOINTS.forEach((_, i) => {
+    if (!(r[i] > 0)) return;
+    const ppd = PULSE_PER_DEG[i];
+    v = Math.min(v, lim[i].vmax * ppd / 1000 / r[i]);                       // deg/s -> xung/ms
+    if (lim[i].amax > 0) ta = Math.max(ta, r[i] * v / (lim[i].amax * ppd / 1e6)); // deg/s^2 -> xung/ms^2
+    if (lim[i].dmax > 0) td = Math.max(td, r[i] * v / (lim[i].dmax * ppd / 1e6));
+  });
+  const ramp = v * (ta + td) / 2;
+  if (ramp > D) { const f = Math.sqrt(D / ramp); v *= f; ta *= f; td *= f; }
+  const sA = v * ta / 2, sD = v * td / 2;
+  return { D, v, ta, td, sA, sD, ms: ta + td + (D - sA - sD) / v };
+}
+// Phan duong da di (0..1) sau t ms
+function mvAt(pl, t) {
+  if (!(pl.ms > 0) || t >= pl.ms) return 1;
+  if (t <= 0) return 0;
+  let s;
+  if (t < pl.ta) s = pl.v * t * t / (2 * pl.ta);
+  else if (t > pl.ms - pl.td) s = pl.D - pl.v * (pl.ms - t) ** 2 / (2 * pl.td);
+  else s = pl.sA + pl.v * (t - pl.ta);
+  return s / pl.D;
+}
+// Thoi diem di het s xung (ham nguoc cua mvAt)
+function mvTime(pl, s) {
+  if (s <= 0) return 0;
+  if (s >= pl.D) return pl.ms;
+  if (s < pl.sA) return Math.sqrt(2 * s * pl.ta / pl.v);
+  if (s > pl.D - pl.sD) return pl.ms - Math.sqrt(2 * (pl.D - s) * pl.td / pl.v);
+  return pl.ta + (s - pl.sA) / pl.v;
+}
+// Chia thanh cac doan TP: doc tang / giam toc moi ben MV_RAMP_N bac, doan deu la 1 doan.
+// Diem chia roi dung vao xung nguyen nen khong doan nao can nhanh hon 1 xung / STEP_MS.
+const MV_RAMP_N = 12;
+function mvSamples(from, to, pl) {
+  const cuts = new Set();
+  for (let k = 1; k <= MV_RAMP_N; k++) {
+    if (pl.ta > 0) cuts.add(Math.round(mvAt(pl, pl.ta * k / MV_RAMP_N) * pl.D));
+    if (pl.td > 0) cuts.add(Math.round(mvAt(pl, pl.ms - pl.td * k / MV_RAMP_N) * pl.D));
+  }
+  cuts.delete(0);
+  cuts.add(pl.D);
+  let t0 = 0;
+  return [...cuts].sort((x, y) => x - y).map(s => {
+    const t = mvTime(pl, s), dt = Math.max(1, t - t0);
+    t0 = t;
+    return { q: s === pl.D ? to : from.map((v, i) => v + (to[i] - v) * s / pl.D), dt };
+  });
+}
+// Lenh J khong co tham so toc do: khi cham hon 100 % hoac co tang / giam toc thi gui quy dao (TB / TP / TR).
+// TB can it nhat 2 diem nen neu chi co 1 doan thi diem dich duoc gui hai lan.
+async function sendFkMove(to, mv = MV_DEFAULT, base = fkPct()) {
   const q = to.map(v => fmt(v, 2)).join(' ');
-  if (fkPct() === 100) return exec('J ' + q);
+  const pct = Math.max(1, base * mv.speed / 100);
+  if (pct === 100 && !mv.acc && !mv.dec && jtIsDefault()) return exec('J ' + q);
   if (!state.cur) { showCmdError('Chưa biết góc hiện tại nên không tính được tốc độ. Bấm "Đọc P" trước.'); return false; }
-  const ms = fkMoveMs(state.cur, to);
-  if (ms === 0) return exec('J ' + q);
+  const pl = mvPlan(state.cur, to, pct, mv);
+  if (pl.ms === 0) return exec('J ' + q);
+  const pts = mvSamples(state.cur, to, pl);
+  const tp = (p, dec) => `TP ${p.map(v => fmt(v, dec)).join(' ')} `;
+  const lines = pts.map((p, k) => [k === pts.length - 1 ? tp(to, 2) + fmt(p.dt, 1) : tp(p.q, 4) + fmt(p.dt, 1)]);
+  if (lines.length === 1) lines.push([tp(to, 2) + '1']);
   state.moveStop = false;
-  for (const [line, timeout] of [['TB 2'], [`TP ${q} ${fmt(ms, 1)}`], [`TP ${q} 1`], ['TR', ms + 30000]]) {
+  for (const [line, timeout] of [['TB ' + lines.length], ...lines, ['TR', pl.ms + 30000]]) {
     if (!await exec(line, timeout)) return false;
     // TR bi dung bang S khong bao loi, nen phai kiem tra co nay
     if (state.moveStop) { showCmdError('Đã dừng khẩn cấp.'); return false; }
@@ -827,6 +984,9 @@ function onFkPct() {
   $('fkPct').classList.toggle('invalid', !(v >= 1 && v <= 100));
   const pv = state.preview;
   if (pv && pv.src === 'FK' && !pv.sending) pvSet('FK', pv.to, false);
+  if (pv && pv.src === 'EDIT') edPreview(false);
+  if (pv && pv.src === 'SEQ') pvSetSeq(false);
+  edInfo();
 }
 
 function sendJ() {
@@ -838,32 +998,74 @@ function sendJ() {
 
 // ===== XEM TRUOC 3D: chi chay tren mo hinh, khong gui gi xuong ESP32 cho toi pvSend() =====
 // Noi suy thang theo goc khop, ca 6 khop toi dich cung luc, giong DDA trong motor.cpp
-function pvSet(src, q, play) {
-  const from = state.cur ? state.cur.slice() : [0, 0, 0, 0, 0, 0];
+function pvSet(src, q, play, mv = MV_DEFAULT, from = state.cur ? state.cur.slice() : [0, 0, 0, 0, 0, 0]) {
   const to = q.map(v => +fmt(v, 2)); // dung gia tri se gui trong lenh J
-  state.preview = { src, from, to, ms: src === 'FK' ? fkMoveMs(from, to) : moveMs(from, to), t0: null, sending: false };
+  const pl = mvPlan(from, to, src === 'IK' ? 100 : mvPct(mv), mv);
+  state.preview = { src, from, to, path: [from, to], plans: [pl], segMs: [pl.ms], ms: pl.ms, t0: null, sending: false };
+  showCmdError('');
+  if (play) pvPlay(); else pvRender();
+}
+// Xem truoc ca chuoi diem da luu: goc hien tai -> diem 1 -> diem 2 -> ...
+function pvSetSeq(play) {
+  const bad = svPoints.find(p => !svInLimits(p));
+  if (!svPoints.length || bad) {
+    pvClear();
+    if (bad) svNote('', `"${bad.name}" có góc vượt giới hạn khớp.`);
+    return;
+  }
+  const from = state.cur ? state.cur.slice() : [0, 0, 0, 0, 0, 0];
+  const path = [from, ...svPoints.map(p => p.q.slice())];
+  const plans = svPoints.map((p, k) => mvPlan(path[k], path[k + 1], mvPct(mvOf(p)), mvOf(p)));
+  const segMs = plans.map(pl => pl.ms);
+  state.preview = { src: 'SEQ', from, to: path[path.length - 1], path, plans, segMs, names: svPoints.map(p => p.name),
+                    ms: segMs.reduce((a, b) => a + b, 0), t0: null, sending: false };
   showCmdError('');
   if (play) pvPlay(); else pvRender();
 }
 function pvPlay() {
   const pv = state.preview;
-  if (!pv) return;
+  if (!pv) { pvSetSeq(svPoints.length > 0); return; } // khong co FK / IK dang xem: chay chuoi diem da luu
   pv.t0 = performance.now();
   pvRender();
   const step = () => {
     if (state.preview !== pv || pv.t0 === null) return;
     if (performance.now() - pv.t0 >= pv.ms) { pv.t0 = null; pvRender(); return; }
+    pvTagText();
     window.update3D?.();
     requestAnimationFrame(step);
   };
   requestAnimationFrame(step);
 }
+// Vi tri tren duong xem truoc sau t ms: doan k (tu path[k] toi path[k + 1]), da di duoc phan u (0..1)
+function pvSegAt(pv, t) {
+  let k = 0;
+  while (k < pv.segMs.length - 1 && t >= pv.segMs[k]) t -= pv.segMs[k++];
+  return { k, u: mvAt(pv.plans[k], t) };
+}
+function pvPoseAt(pv, t) {
+  const { k, u } = pvSegAt(pv, t);
+  return pv.path[k].map((v, i) => v + (pv.path[k + 1][i] - v) * u);
+}
 function pvPose() {
   const pv = state.preview;
   if (!pv) return null;
   if (pv.t0 === null || pv.ms <= 0) return pv.to;
-  const k = Math.max(0, Math.min(1, (performance.now() - pv.t0) / pv.ms));
-  return pv.from.map((v, i) => v + (pv.to[i] - v) * k);
+  return pvPoseAt(pv, performance.now() - pv.t0);
+}
+function pvTagText() {
+  const pv = state.preview;
+  let t = 'Tư thế robot';
+  if (state.seqRun) t = 'ROBOT ĐANG CHẠY CHUỖI ĐIỂM';
+  else if (pv && pv.sending) t = 'ĐANG GỬI XUỐNG ROBOT';
+  else if (pv && pv.src === 'SEQ') {
+    t = `XEM TRƯỚC ${pv.names.length} ĐIỂM: robot chưa chạy`;
+    if (pv.t0 !== null) {
+      const { k } = pvSegAt(pv, performance.now() - pv.t0);
+      t = `XEM TRƯỚC: đang tới ${k + 1}/${pv.names.length} "${pv.names[k]}"`;
+    }
+  } else if (pv && pv.src === 'EDIT') t = 'XEM TRƯỚC ĐIỂM ĐANG SỬA: robot chưa chạy';
+  else if (pv) t = 'XEM TRƯỚC ' + pv.src + ': robot chưa chạy';
+  $('pvTag').textContent = t;
 }
 function pvClear() { state.preview = null; pvRender(); }
 function pvFromInputs(play) {
@@ -878,32 +1080,42 @@ function pvFromIk() {
 }
 async function pvSend() {
   const pv = state.preview;
-  if (!pv || pv.sending) return;
+  if (!pv || pv.sending || pv.src === 'EDIT') return; // EDIT xuat phat tu diem truoc, khong phai cho robot dang dung
+  if (pv.src === 'SEQ') { svRunAll(); return; }
   pv.t0 = null;
   pv.sending = true;
   pvRender();
-  const ok = await (pv.src === 'FK' ? sendFkMove(pv.to) : exec('J ' + pv.to.map(v => fmt(v, 2)).join(' ')));
+  const ok = await sendFkMove(pv.to, MV_DEFAULT, pv.src === 'IK' ? 100 : fkPct()); // IK: toc do J nhu cu, nhung van theo gioi han khop
   if (state.preview !== pv) return;
   pv.sending = false;
   if (ok) pvClear(); else pvRender();
 }
 function pvRender() {
-  const pv = state.preview, tag = $('pvTag'), box = $('pvInfo');
-  tag.classList.toggle('on', !!pv);
+  const pv = state.preview, box = $('pvInfo'), seq = !!pv && pv.src === 'SEQ';
+  $('pvTag').classList.toggle('on', !!pv || state.seqRun);
+  pvTagText();
   box.className = 'result' + (pv ? ' pv' : '');
-  $('btnPvPlay').disabled = $('btnPvSend').disabled = $('btnPvCancel').disabled = !pv || pv.sending;
-  if (!pv) {
-    tag.textContent = 'Tư thế robot';
-    box.textContent = 'Kéo góc ở bảng FK hoặc tích một nghiệm IK để xem trước. Robot chưa chạy cho tới khi bấm gửi.';
+  const off = state.seqRun || (!!pv && pv.sending);
+  $('btnPvCancel').disabled = !pv || off;
+  $('btnPvSend').disabled = !pv || off || pv.src === 'EDIT';
+  $('btnPvSend').textContent = seq ? `Chạy robot qua ${pv.names.length} điểm` : 'Gửi xuống robot';
+  $('btnPvPlay').disabled = off || (!pv && !svPoints.length);
+  $('btnSvPlay').disabled = $('btnSvRun').disabled = off || !svPoints.length;
+  if (state.seqRun) {
+    box.textContent = 'Robot đang chạy các điểm đã lưu. Bấm DỪNG KHẨN CẤP để dừng.';
+  } else if (!pv) {
+    box.textContent = 'Kéo góc ở bảng FK hoặc tích một nghiệm IK để xem trước. Robot chưa chạy cho tới khi bấm gửi.' +
+      (svPoints.length ? `\nBấm "Chạy thử" lúc này sẽ chạy ${svPoints.length} điểm đã lưu theo thứ tự.` : '');
   } else {
-    tag.textContent = pv.sending ? 'ĐANG GỬI XUỐNG ROBOT' : 'XEM TRƯỚC ' + pv.src + ': robot chưa chạy';
     const list = q => q.map(v => fmt(v, 1)).join(', ');
     box.textContent =
-      `Từ:  ${list(pv.from)} °` + (state.cur ? '' : '  (chưa đọc góc robot, giả định 0)') +
+      `Từ:  ${list(pv.from)} °` + (state.cur || pv.src === 'EDIT' ? '' : '  (chưa đọc góc robot, giả định 0)') +
+      (seq ? '\nQua: ' + pv.names.map((n, k) => `${k + 1}. ${n}`).join(' → ') : '') +
       `\nTới: ${list(pv.to)} °` +
       `\nĐầu công cụ tới: ${list(fk(pv.to).p)} mm` +
       (pv.ms > 0 ? `\nThời gian chạy: khoảng ${fmt(pv.ms / 1000, 1)} s` : '\nĐích trùng góc hiện tại, robot sẽ không chạy.');
   }
+  edInfo();
   window.update3D?.();
 }
 
@@ -925,7 +1137,9 @@ function svCommit(list, msg) {
     return false;
   }
   svPoints = list;
+  if (ed && !list.includes(ed.p)) edClose();
   svRender();
+  if (ed && state.preview && state.preview.src === 'EDIT') edPreview(false); // doi thu tu: diem truoc co the khac
   svNote(msg);
   return true;
 }
@@ -945,7 +1159,43 @@ function svSave() {
     q: q.map(v => Math.round(v * 100) / 100),
     time: new Date().toLocaleString('vi-VN'),
   };
-  if (svCommit([...svPoints, pt], `Đã lưu "${name}".`)) $('svName').value = '';
+  if (!svCommit([...svPoints, pt], `Đã lưu "${name}" ở thứ tự ${svPoints.length + 1}.`)) return;
+  $('svName').value = '';
+  // Diem vua luu nam cuoi chuoi, nen tu the dang hien tren mo hinh khong doi
+  if (!state.seqRun && !(state.preview && state.preview.sending)) pvSetSeq(false);
+}
+const svInLimits = p => p.q.every((v, i) => v >= JOINTS[i].min && v <= JOINTS[i].max);
+// Dua diem p toi thu tu pos (1..n), cac diem khac giu thu tu tuong doi
+function svMove(p, pos) {
+  const list = svPoints.filter(x => x !== p);
+  if (!Number.isFinite(pos)) { svRender(); return; }
+  const k = Math.max(0, Math.min(list.length, Math.round(pos) - 1));
+  list.splice(k, 0, p);
+  svCommit(list, `"${p.name}" chạy ở thứ tự ${k + 1}.`);
+}
+async function svRunAll() {
+  if (state.seqRun || !svPoints.length) return;
+  if (!writer) { svNote('', 'Chưa kết nối cổng COM.'); return; }
+  if (state.pending || state.jog || state.trajRun) { svNote('', 'Robot đang bận (đang chạy lệnh khác hoặc đang bật tay cầm).'); return; }
+  if (state.locked === false) { svNote('', 'Driver đang mở khóa. Bấm "Khóa (L)" trước.'); return; }
+  const list = svPoints.slice(), n = list.length; // ban sao: sua danh sach trong luc chay khong anh huong
+  const bad = list.find(p => !svInLimits(p));
+  if (bad) { svNote('', `Không chạy: "${bad.name}" có góc vượt giới hạn khớp.`); return; }
+  if (!confirm(`Robot sẽ chạy lần lượt qua ${n} điểm:\n${list.map((p, k) => `${k + 1}. ${p.name}`).join('\n')}\n\nVùng quanh tay robot đã trống chưa?`)) return;
+  state.seqRun = true;
+  state.seqStop = false;
+  pvClear();
+  let done = 0, ok = true;
+  while (ok && done < n && !state.seqStop) {
+    svNote(`Đang chạy tới ${done + 1}/${n} "${list[done].name}"…`);
+    ok = await sendFkMove(list[done].q, mvOf(list[done]));
+    if (ok && !state.seqStop) done++;
+  }
+  state.seqRun = false;
+  pvRender();
+  if (state.seqStop) svNote('', `Đã dừng khẩn cấp sau ${done}/${n} điểm. Bấm "Đọc P" để kiểm tra vị trí trước khi chạy tiếp.`);
+  else if (!ok) svNote('', `Dừng ở ${done + 1}/${n} "${list[done].name}": ` + $('cmdErr').textContent);
+  else svNote(`Đã chạy xong ${n} điểm.`);
 }
 function svUse(p) {
   setJointInputs(p.q);
@@ -959,7 +1209,7 @@ async function svRun(p) {
   if (!checkJointInputs()) { svNote('', `"${p.name}" có góc vượt giới hạn khớp.`); return; }
   pvClear();
   svNote(`Đang chạy tới "${p.name}"…`);
-  const ok = await sendFkMove(p.q);
+  const ok = await sendFkMove(p.q, mvOf(p));
   if (ok) svNote(`Đã tới "${p.name}".`);
   else svNote('', `Chưa tới "${p.name}": ` + $('cmdErr').textContent);
 }
@@ -969,17 +1219,44 @@ function svDelete(p) {
 function svRender() {
   const tb = $('svTable');
   tb.textContent = '';
-  svPoints.forEach(p => {
+  svPoints.forEach((p, k) => {
     const tr = tb.insertRow();
+    const ord = tr.insertCell();
+    ord.style.cssText = 'white-space:nowrap; width:1%';
+    const num = document.createElement('input');
+    num.type = 'number';
+    num.min = 1;
+    num.max = svPoints.length;
+    num.value = k + 1;
+    num.title = 'Thứ tự chạy';
+    num.style.width = '52px';
+    num.onchange = () => svMove(p, parseFloat(num.value));
+    const arrow = (t, title, pos, off) => {
+      const b = document.createElement('button');
+      b.textContent = t;
+      b.title = title;
+      b.className = 'small';
+      b.disabled = off;
+      b.style.cssText = 'display:block; width:52px; min-height:24px; padding:0';
+      b.onclick = () => svMove(p, pos);
+      return b;
+    };
+    ord.append(arrow('▲', 'Chạy sớm hơn', k, k === 0), num, arrow('▼', 'Chạy muộn hơn', k + 2, k === svPoints.length - 1));
+    tr.classList.toggle('editing', !!ed && ed.p === p);
     const info = tr.insertCell();
+    info.className = 'sv-info';
+    info.title = 'Nhấn để sửa vị trí, góc, tốc độ, tăng / giảm tốc';
+    info.onclick = () => edOpen(p);
     const name = document.createElement('div');
     name.textContent = p.name;
     const pos = fk(p.q).p;
-    const l1 = document.createElement('div'), l2 = document.createElement('div');
-    l1.className = l2.className = 'lim';
+    const [l1, l2, l3] = [0, 1, 2].map(() => document.createElement('div'));
+    l1.className = l2.className = l3.className = 'lim';
+    const mv = mvOf(p);
+    l3.textContent = `Tốc độ ${mv.speed} %, tăng ${mv.acc} s, giảm ${mv.dec} s`;
     l1.textContent = 'q: ' + p.q.map(v => fmt(v, 1)).join(', ') + ' °';
     l2.textContent = 'XYZ: ' + pos.map(v => fmt(v, 1)).join(', ') + ' mm';
-    info.append(name, l1, l2);
+    info.append(name, l1, l2, l3);
     const act = tr.insertCell();
     act.style.cssText = 'white-space:nowrap; text-align:right';
     [['Chạy tới', 'small primary', svRun], ['Nạp', 'small', svUse], ['Xóa', 'small danger', svDelete]].forEach(([t, c, f]) => {
@@ -991,6 +1268,212 @@ function svRender() {
       act.append(b);
     });
   });
+  if (state.preview && state.preview.src === 'SEQ') pvSetSeq(false); else pvRender();
+}
+
+// ===== CUA SO SUA DIEM DA LUU =====
+// ed: { p: diem dang sua, ref: bo goc goc de chon nghiem IK, q: bo goc dang nhap (null = khong hop le), dirty }
+let ed = null;
+const ED_POSE = [['X', 'mm'], ['Y', 'mm'], ['Z', 'mm'], ['Roll', '°'], ['Pitch', '°'], ['Yaw', '°']];
+const edNums = pre => [0, 1, 2, 3, 4, 5].map(i => parseFloat($(pre + i).value));
+const edFill = (pre, v) => v.forEach((x, i) => { $(pre + i).value = fmt(x, 2).replace(/^-0\.00$/, '0.00'); });
+const edFillPose = q => { const { p, R } = fk(q); edFill('edP', [...p, ...rToRpy(R)]); };
+const edMv = () => ({ speed: parseFloat($('edSpeed').value), acc: parseFloat($('edAcc').value), dec: parseFloat($('edDec').value) });
+const edMvOk = () => Object.entries(edMv()).every(([k, v]) => mvValid(k, v));
+const edBusy = () => state.seqRun || !!(state.preview && state.preview.sending);
+
+function buildEd() {
+  const row = (id, name, unit, extra = '') =>
+    `<div class="ed-f"><label>${name}</label><input type="number" id="${id}" step="1"> ${unit}${extra}</div>`;
+  $('edPose').innerHTML = ED_POSE.map(([n, u], i) => row('edP' + i, n, u)).join('');
+  $('edJoints').innerHTML = JOINTS.map((j, i) => row('edQ' + i, j.name, '°', `<span class="lim">${j.min}…${j.max}</span>`)).join('');
+  for (let i = 0; i < 6; i++) {
+    $('edP' + i).addEventListener('input', edFromPose);
+    $('edQ' + i).addEventListener('input', edFromJoints);
+  }
+  ['edSpeed', 'edAcc', 'edDec'].forEach(id => $(id).addEventListener('input', () => edUpdate()));
+  $('btnEdPlay').onclick = () => edPreview(true);
+  $('btnEdSave').onclick = edSave;
+  $('btnEdClose').onclick = edCancel;
+  document.addEventListener('keydown', e => { if (e.key === 'Escape' && ed) edCancel(); });
+}
+function edOpen(p) {
+  if (ed && ed.p === p) return;
+  if (jtIdx !== null) jtClose();
+  if (ed && ed.dirty && !confirm(`Bỏ các thay đổi chưa lưu của "${ed.p.name}"?`)) return;
+  ed = { p, ref: p.q.slice(), q: svInLimits(p) ? p.q.slice() : null, dirty: false };
+  const mv = mvOf(p);
+  $('edTitle').textContent = `Sửa "${p.name}"`;
+  edFill('edQ', p.q);
+  edFillPose(p.q);
+  $('edSpeed').value = mv.speed; $('edAcc').value = mv.acc; $('edDec').value = mv.dec;
+  $('svEdit').classList.add('open');
+  edUpdate('', false);
+  svRender();
+}
+function edClose() {
+  ed = null;
+  $('svEdit').classList.remove('open');
+  if (state.preview && state.preview.src === 'EDIT' && !state.preview.sending) pvClear();
+}
+function edCancel() {
+  if (ed.dirty && !confirm(`Bỏ các thay đổi chưa lưu của "${ed.p.name}"?`)) return;
+  edClose();
+  svRender();
+}
+function edFromJoints() {
+  const q = edNums('edQ');
+  if (q.every(Number.isFinite)) edFillPose(q);
+  const ok = q.every(Number.isFinite) && svInLimits({ q });
+  ed.q = ok ? q.map(v => +fmt(v, 2)) : null;
+  if (ok) ed.ref = ed.q;
+  edUpdate(ok ? '' : 'Có góc bị trống hoặc vượt giới hạn khớp.');
+}
+// Doi vi tri / huong: giai IK, lay nghiem gan bo goc cu nhat de tay khong lat the
+function edFromPose() {
+  const v = edNums('edP');
+  let err = '';
+  ed.q = null;
+  if (!v.every(Number.isFinite)) err = 'Nhập đủ X, Y, Z (mm) và Roll, Pitch, Yaw (độ).';
+  else {
+    const e = listSolutions(v.slice(0, 3), rpyToR(v[3], v[4], v[5]), ed.ref);
+    const rows = e.status === 'OK' ? e.rows.filter(r => r.ok) : [];
+    if (rows.length) {
+      ed.q = rows.reduce((a, b) => (maxDq(b.q, ed.ref) < maxDq(a.q, ed.ref) ? b : a)).q.map(x => +fmt(x, 2));
+      edFill('edQ', ed.q);
+    } else err = 'Robot không tới được: ' + (e.status === 'OK' ? IK_MSG.NO_LIMIT_SOL : IK_MSG[e.status] || e.status);
+  }
+  edUpdate(err);
+}
+function edUpdate(err = '', dirty = true) {
+  if (dirty) ed.dirty = true;
+  const q = edNums('edQ');
+  JOINTS.forEach((j, i) => $('edQ' + i).classList.toggle('invalid', !(q[i] >= j.min && q[i] <= j.max)));
+  const mv = edMv();
+  [['edSpeed', 'speed'], ['edAcc', 'acc'], ['edDec', 'dec']].forEach(([id, k]) => $(id).classList.toggle('invalid', !mvValid(k, mv[k])));
+  if (!err && !ed.q) err = 'Vị trí hoặc góc chưa hợp lệ.';
+  if (!err && !edMvOk()) err = 'Tốc độ phải từ 1 đến 100 %, tăng tốc và giảm tốc từ 0 đến 10 s.';
+  $('edErr').textContent = err;
+  edPreview(false);
+  edInfo();
+}
+// Trong chuoi, robot toi diem nay tu diem lien truoc; diem dau tien thi tu cho robot dang dung
+const edPrev = () => svPoints[svPoints.indexOf(ed.p) - 1];
+const edFrom = () => (edPrev() ? edPrev().q : state.cur || [0, 0, 0, 0, 0, 0]).slice();
+function edPreview(play) {
+  if (edBusy()) return;
+  if (ed.q && edMvOk()) pvSet('EDIT', ed.q, play, edMv(), edFrom());
+  else if (state.preview && state.preview.src === 'EDIT') pvClear();
+}
+function edInfo() {
+  if (!ed) return;
+  const ok = !!ed.q && edMvOk();
+  $('btnEdSave').disabled = !ok;
+  $('btnEdPlay').disabled = !ok || edBusy();
+  if (!ok) { $('edInfo').textContent = ''; return; }
+  const mv = edMv(), pct = mvPct(mv);
+  const pl = mvPlan(edFrom(), ed.q, pct, mv), prev = edPrev();
+  const top = pl.v * STEP_MS * 100;
+  $('edInfo').textContent =
+    `Tốc độ thực: ${fmt(pct, 0)} % (nhân với ô tốc độ ở bảng FK: ${fmt(fkPct(), 0)} %). ` +
+    (pl.ms > 0 ? `Từ ${prev ? `điểm "${prev.name}"` : 'chỗ robot đang đứng'}: ${fmt(pl.ms / 1000, 1)} s.` : 'Trùng vị trí xuất phát nên không có chuyển động.') +
+    (pl.ms > 0 && top < pct - 0.5 ? ` Đường ngắn nên chỉ đạt ${fmt(top, 0)} %.` : '');
+}
+function edSave() {
+  if (!ed || !ed.q || !edMvOk()) return;
+  const old = ed.p, p = { ...old, q: ed.q.slice(), ...edMv() };
+  svCommit(svPoints.map(x => (x === old ? p : x)), `Đã lưu thay đổi của "${p.name}".`); // diem cu bi thay nen cua so tu dong
+}
+
+// ===== GIOI HAN TOC DO / TANG GIAM TOC THEO TUNG KHOP =====
+// Ap dung cho moi chuyen dong (J, chay tha, chuoi diem, xem truoc). vmax: deg/s (toi da = toc do J);
+// amax / dmax: deg/s^2 (0 = khong gioi han). Mac dinh khong doi: J van la lenh J.
+const JT_KEY = 'canhtay.joints.v1';
+let jtLim = null, jtIdx = null;
+function jtDefault(i) { return { vmax: 1000 / STEP_MS / PULSE_PER_DEG[i], amax: 0, dmax: 0 }; }
+function jtIsDefault() {
+  return jtLim.every((l, i) => Math.abs(l.vmax - jtDefault(i).vmax) < 1e-9 && l.amax === 0 && l.dmax === 0);
+}
+function jtLoad() {
+  let a = [];
+  try { a = JSON.parse(localStorage.getItem(JT_KEY) || '[]'); } catch (e) { a = []; }
+  const ok = (v, lo, hi) => Number.isFinite(v) && v >= lo && v <= hi;
+  jtLim = JOINTS.map((_, i) => {
+    const d = jtDefault(i), s = Array.isArray(a) ? a[i] : null;
+    return {
+      vmax: s && ok(s.vmax, 0.1, d.vmax) ? s.vmax : d.vmax,
+      amax: s && ok(s.amax, 0, 1000) ? s.amax : 0,
+      dmax: s && ok(s.dmax, 0, 1000) ? s.dmax : 0,
+    };
+  });
+}
+function buildJt() {
+  JOINTS.forEach((_, i) => { $('jointRows').rows[i].cells[0].onclick = () => jtOpen(i); });
+  ['jtV', 'jtA', 'jtD'].forEach(id => $(id).addEventListener('input', jtUpdate));
+  $('btnJtSave').onclick = jtSave;
+  $('btnJtReset').onclick = () => { jtFill(jtDefault(jtIdx)); jtUpdate(); };
+  $('btnJtClose').onclick = jtClose;
+  document.addEventListener('keydown', e => { if (e.key === 'Escape' && jtIdx !== null) jtClose(); });
+}
+// Hien thi lam tron xuong 2 so le de khong vuot muc mac dinh
+function jtFill(l) {
+  $('jtV').value = (Math.floor(l.vmax * 100) / 100).toString();
+  $('jtA').value = l.amax;
+  $('jtD').value = l.dmax;
+}
+function jtOpen(i) {
+  if (state.seqRun) { svNote('', 'Đang chạy chuỗi điểm, chưa sửa được giới hạn khớp.'); return; }
+  if (ed) {
+    if (ed.dirty && !confirm(`Bỏ các thay đổi chưa lưu của "${ed.p.name}"?`)) return;
+    edClose(); svRender();
+  }
+  jtIdx = i;
+  $('jtTitle').textContent = `Giới hạn chuyển động: ${JOINTS[i].name}`;
+  jtFill(jtLim[i]);
+  $('jtEdit').classList.add('open');
+  jtUpdate();
+}
+function jtClose() {
+  jtIdx = null;
+  $('jtEdit').classList.remove('open');
+}
+function jtUpdate() {
+  if (jtIdx === null) return;
+  const d = jtDefault(jtIdx);
+  const v = parseFloat($('jtV').value), a = parseFloat($('jtA').value), dd = parseFloat($('jtD').value);
+  const okV = v >= 0.1 && v <= d.vmax + 0.005, okA = a >= 0 && a <= 1000, okD = dd >= 0 && dd <= 1000;
+  $('jtV').classList.toggle('invalid', !okV);
+  $('jtA').classList.toggle('invalid', !okA);
+  $('jtD').classList.toggle('invalid', !okD);
+  $('jtVMax').textContent = `(tối đa ${fmt(d.vmax, 1)})`;
+  const ok = okV && okA && okD;
+  $('jtErr').textContent = ok ? '' : `Tốc độ từ 0,1 đến ${fmt(d.vmax, 1)} °/s; tăng và giảm tốc từ 0 đến 1000 °/s².`;
+  $('btnJtSave').disabled = !ok;
+  if (!ok) { $('jtInfo').textContent = ''; return; }
+  $('jtInfo').textContent = `Lên tới tốc độ này: ${a > 0 ? fmt(v / a, 2) + ' s' : 'không giới hạn'}. Dừng từ tốc độ này: ${dd > 0 ? fmt(v / dd, 2) + ' s' : 'không giới hạn'}.`;
+}
+function jtSave() {
+  if (jtIdx === null || $('btnJtSave').disabled) return;
+  const i = jtIdx, d = jtDefault(i);
+  let v = parseFloat($('jtV').value);
+  if (Math.abs(v - d.vmax) < 0.01) v = d.vmax; // o nhap lam tron: giu dung toc do J
+  const next = jtLim.map((l, k) => (k === i ? { vmax: v, amax: parseFloat($('jtA').value), dmax: parseFloat($('jtD').value) } : l));
+  try { localStorage.setItem(JT_KEY, JSON.stringify(next)); }
+  catch (e) { $('jtErr').textContent = 'Trình duyệt không cho lưu: ' + e.message; return; }
+  jtLim = next;
+  jtClose();
+  svNote(`Đã lưu giới hạn ${JOINTS[i].name}.`);
+  jtRefreshPreview();
+}
+// Xem truoc dang hien thi phai tinh lai theo gioi han moi
+function jtRefreshPreview() {
+  const pv = state.preview;
+  if (!pv || pv.sending) return;
+  if (pv.src === 'SEQ') pvSetSeq(false);
+  else if (pv.src === 'EDIT') edPreview(false);
+  else if (pv.src === 'FK') pvSet('FK', pv.to, false);
+  else pvClear();
+  if (ed) edInfo();
 }
 
 function ikInputs() {
@@ -1197,20 +1680,43 @@ function trajSegments(cfg) {
       return { P: [c.P[0] + cfg.R * Math.cos(th), c.P[1] + cfg.R * Math.sin(th), c.P[2]], rpy: c.rpy };
     }];
   }
-  return cfg.points.map((a, i) => {
-    const b = cfg.points[(i + 1) % cfg.points.length];
-    return u => ({
+  let pts = cfg.points;
+  if (cfg.type === 'hex') {
+    const c = pts[0];
+    pts = [0, 1, 2, 3, 4, 5].map(k => {
+      const th = k * Math.PI / 3;
+      return { ...c, P: [c.P[0] + cfg.R * Math.cos(th), c.P[1] + cfg.R * Math.sin(th), c.P[2]] };
+    });
+  }
+  if (cfg.type === 'pick') {
+    // tren A -> A (gap) -> tren A -> tren B -> B (dat) -> tren B -> tren A; hold = dung yen sau khi toi diem
+    const [A, B] = pts, up = p => ({ ...p, P: [p.P[0], p.P[1], p.P[2] + cfg.lift] });
+    pts = [up(A), { ...A, hold: cfg.wait }, up(A), up(B), { ...B, hold: cfg.wait }, up(B)];
+  }
+  const closed = !TJ_TYPES[cfg.type].open;
+  const segs = pts.slice(0, closed ? pts.length : -1).map((a, i) => {
+    const b = pts[(i + 1) % pts.length];
+    const f = u => ({
       P: a.P.map((v, k) => quintic(u, cfg.h, v, a.v, a.a, b.P[k], b.v, b.a)),
       rpy: a.rpy.map((v, k) => quintic(u, cfg.h, v, 0, 0, b.rpy[k], 0, 0)),
     });
+    return b.hold > 0 ? [f, Object.assign(() => ({ P: b.P.slice(), rpy: b.rpy.slice() }), { h: b.hold, n: 1 })] : [f];
   });
+  return segs.flat();
 }
+// So diem phai nap xuong ESP32 (lenh TB)
+const TJ_FW_MAX = 300; // TRAJ_MAX trong main.cpp
+const tjCount = cfg => cfg.laps * trajSegments(cfg).reduce((a, f) => a + (f.n || cfg.n), 0);
 function sampleTrajectory(cfg) {
+  // Doan co h, n rieng (dung yen o Pick and Place) thi dung gia tri do thay cho cai dat chung
   const segs = trajSegments(cfg), out = [{ t: 0, ...segs[0](0) }];
+  let t0 = 0;
   for (let lap = 0; lap < cfg.laps; lap++)
-    segs.forEach((f, i) => {
-      for (let k = 1; k <= cfg.n; k++)
-        out.push({ t: (lap * segs.length + i + k / cfg.n) * cfg.h, ...f(k / cfg.n), mid: f((k - 0.5) / cfg.n).P });
+    segs.forEach(f => {
+      const h = f.h || cfg.h, n = f.n || cfg.n;
+      for (let k = 1; k <= n; k++)
+        out.push({ t: t0 + h * k / n, ...f(k / n), mid: f((k - 0.5) / n).P });
+      t0 += h;
     });
   return out;
 }
@@ -1278,36 +1784,86 @@ const TJ_DEFAULT = {
 };
 const TJ_VALUES = JSON.parse(JSON.stringify(TJ_DEFAULT));
 const TJ_COLS = ['X (mm)', 'Y (mm)', 'Z (mm)', 'Roll (°)', 'Pitch (°)', 'Yaw (°)', 'v (mm/s)', 'a (mm/s²)'];
-const tjNames = () => ({ p2: ['A', 'B'], p3: ['A', 'B', 'C'], circle: ['O'] }[$('tjType').value]);
+// open: chay mot lan tu diem dau toi diem cuoi, khong quay ve; va: co nhap v, a tai cac diem; opts: o nhap rieng
+const TJ_TYPES = {
+  p2:     { title: '2 điểm A → B → A', names: 'AB', va: true, opts: [] },
+  p3:     { title: '3 điểm A → B → C → A', names: 'ABC', va: true, opts: [] },
+  circle: { title: 'đường tròn', names: 'O', opts: ['R', 'Arcs'] },
+  line:   { title: 'Line A → B', names: 'AB', open: true, opts: [] },
+  pline:  { title: 'Pline', names: 'ABCDEF', open: true, opts: ['Pts'] },
+  quad:   { title: 'tứ giác A → B → C → D → A', names: 'ABCD', opts: [] },
+  hex:    { title: 'lục giác đều', names: 'O', opts: ['R'] },
+  pick:   { title: 'Pick and Place', names: 'AB', opts: ['Lift', 'Wait'] },
+};
+// Cac loai moi co bo diem rieng; p2, p3, circle dung chung TJ_VALUES nhu truoc
+const TJ_OWN = {
+  line:  { A: [300, -100, 350, 180, 0, 0], B: [300, 100, 350, 180, 0, 0] },
+  pline: { A: [270, -150, 300, 180, 0, 0], B: [340, -90, 300, 180, 0, 0], C: [270, -30, 300, 180, 0, 0],
+           D: [340, 30, 300, 180, 0, 0], E: [270, 90, 300, 180, 0, 0], F: [340, 150, 300, 180, 0, 0] },
+  quad:  { A: [270, -60, 300, 180, 0, 0], B: [370, -60, 300, 180, 0, 0], C: [370, 60, 300, 180, 0, 0], D: [270, 60, 300, 180, 0, 0] },
+  hex:   { O: [300, 14, 300, 180, 0, 0] },
+  pick:  { A: [300, -100, 180, 180, 0, 0], B: [300, 100, 180, 180, 0, 0] },
+};
+const tjType = () => TJ_TYPES[$('tjType').value];
+const tjVals = () => TJ_OWN[$('tjType').value] || TJ_VALUES;
+function tjNames(pts = parseFloat($('tjPts').value)) {
+  const n = [...tjType().names];
+  return $('tjType').value === 'pline' ? n.slice(0, Math.min(6, Math.max(3, Math.round(pts) || 3))) : n;
+}
+const tjPtLabel = n => (n === 'O' ? 'Tâm O' : $('tjType').value === 'pick' ? { A: 'A (gắp)', B: 'B (đặt)' }[n] : n);
 
 function buildTjTable() {
-  const circle = $('tjType').value === 'circle';
-  $('tjCircleOpts').style.display = circle ? '' : 'none';
+  const ty = tjType(), circle = $('tjType').value === 'circle';
+  ['R', 'Arcs', 'Pts', 'Lift', 'Wait'].forEach(o => { $('tj' + o + 'Opt').style.display = ty.opts.includes(o) ? '' : 'none'; });
+  $('tjLapsOpt').style.display = ty.open ? 'none' : '';
+  $('tjRLabel').textContent = circle ? 'Bán kính (mm)' : 'Cạnh = bán kính (mm)';
   $('tjHLabel').textContent = circle ? 'Thời gian mỗi vòng (s)' : 'Thời gian mỗi đoạn (s)';
   $('tjNLabel').textContent = circle ? 'Số điểm mẫu mỗi vòng' : 'Số điểm mẫu mỗi đoạn';
-  const cols = circle ? 6 : 8;
+  const cols = ty.va ? 8 : 6;
   $('tjTable').innerHTML =
     '<tr><th>Điểm</th>' + TJ_COLS.slice(0, cols).map(c => `<th>${c}</th>`).join('') + '<th></th></tr>' +
-    tjNames().map(n => `<tr><td>${n === 'O' ? 'Tâm O' : n}</td>` +
-      TJ_VALUES[n].map((v, i) => `<td><input type="number" step="any" data-pt="${n}" data-i="${i}" value="${v}"></td>`).join('') +
+    tjNames().map(n => `<tr><td>${tjPtLabel(n)}</td>` +
+      tjVals()[n].slice(0, cols).map((v, i) => `<td><input type="number" step="any" data-pt="${n}" data-i="${i}" value="${v}"></td>`).join('') +
       `<td><button data-take="${n}">Lấy từ FK</button></td></tr>`).join('');
 }
-function tjConfig() {
-  const num = id => parseFloat($(id).value);
-  const type = $('tjType').value;
-  const cfg = { type, h: num('tjH'), laps: num('tjLaps'), n: num('tjN'), R: num('tjR'), arcs: num('tjArcs') };
-  cfg.points = tjNames().map(n => {
-    const v = TJ_VALUES[n];
-    return { P: v.slice(0, 3), rpy: v.slice(3, 6), v: v[6] || 0, a: v[7] || 0 };
+// ov: gia tri thay cho o nhap (quy dao mau), vi du { tjR: 40 }
+function tjConfig(vals = tjVals(), ov = {}) {
+  const num = id => (id in ov ? ov[id] : parseFloat($(id).value));
+  const type = $('tjType').value, ty = TJ_TYPES[type];
+  const cfg = { type, h: num('tjH'), laps: ty.open ? 1 : num('tjLaps'), n: num('tjN'), R: num('tjR'), arcs: num('tjArcs'),
+                lift: num('tjLift'), wait: num('tjWait') };
+  const names = tjNames(num('tjPts'));
+  cfg.points = names.map(n => {
+    const v = vals[n];
+    return { P: v.slice(0, 3), rpy: v.slice(3, 6), v: ty.va ? v[6] || 0 : 0, a: ty.va ? v[7] || 0 : 0 };
   });
   const int = (v, lo, hi) => Number.isInteger(v) && v >= lo && v <= hi;
-  if (tjNames().some(n => TJ_VALUES[n].some(v => !isFinite(v)))) return { err: 'Nhập đủ số cho các điểm.' };
+  if (names.some(n => vals[n].some(v => !isFinite(v)))) return { err: 'Nhập đủ số cho các điểm.' };
   if (!(cfg.h >= 0.1)) return { err: 'Thời gian phải từ 0.1 s trở lên.' };
   if (!int(cfg.laps, 1, 10)) return { err: 'Số lần lặp phải là số nguyên 1–10.' };
   if (!int(cfg.n, 4, 100)) return { err: 'Số điểm mẫu phải là số nguyên 4–100.' };
-  if (type === 'circle' && !(cfg.R > 0)) return { err: 'Bán kính phải lớn hơn 0.' };
+  if (ty.opts.includes('R') && !(cfg.R > 0)) return { err: 'Bán kính phải lớn hơn 0.' };
   if (type === 'circle' && !int(cfg.arcs, 1, 50)) return { err: 'Số cung phải là số nguyên 1–50.' };
+  if (type === 'pline' && !int(num('tjPts'), 3, 6)) return { err: 'Số điểm của Pline phải là số nguyên 3–6.' };
+  if (type === 'pick' && !(cfg.lift >= 10 && cfg.lift <= 300)) return { err: 'Chiều cao nâng phải từ 10 đến 300 mm.' };
+  if (type === 'pick' && !(cfg.wait >= 0 && cfg.wait <= 10)) return { err: 'Thời gian dừng phải từ 0 đến 10 s.' };
+  const total = tjCount(cfg);
+  if (total > TJ_FW_MAX) return { over: total, err: `Quỹ đạo có ${total} điểm mẫu, ESP32 chỉ nhận tối đa ${TJ_FW_MAX}. Giảm số điểm mẫu${ty.open ? '' : ' hoặc số lần lặp'}.` };
   return cfg;
+}
+let tjNUser = 30; // so diem mau nguoi dung nhap
+function tjFitN() {
+  $('tjN').value = tjNUser;
+  let n = tjNUser, c;
+  while ((c = tjConfig()).over && n > 4) $('tjN').value = --n;
+  return c.over || n === tjNUser ? '' : `Đã giảm số điểm mẫu xuống ${n} vì ESP32 chỉ nhận tối đa ${TJ_FW_MAX} điểm.`;
+}
+function tjChangeType() {
+  buildTjTable();
+  const note = tjFitN();
+  calcTraj();
+  if (note) $('tjResult').textContent += '\n' + note;
+  if (sg) { sgClose(); sgOpen(); }
 }
 function updateTjButtons() {
   const ok = !!(state.traj && state.traj.ok), busy = !!state.trajRun;
@@ -1315,6 +1871,8 @@ function updateTjButtons() {
   $('btnTjSim').disabled = !ok || busy;
   $('btnTjRun').disabled = !ok || busy;
   $('btnTjStop').disabled = !busy;
+  $('btnTjSug').disabled = busy;
+  sgRender();
 }
 function tjMessage(cls, text) { $('tjResult').className = 'result ' + cls; $('tjResult').textContent = text; }
 function calcTraj() {
@@ -1332,11 +1890,210 @@ function calcTraj() {
       `Quỹ đạo hợp lệ: ${T.pts.length} điểm mẫu, Z thấp nhất ${fmt(zmin, 1)} mm.\n` +
       `Thời gian quy hoạch: ${fmt(plan, 1)} s. Robot cần khoảng ${fmt(T.ms / 1000, 1)} s nếu chạy liên tục, chưa kể đoạn đi tới điểm đầu.\n` +
       (T.late ? `Robot không kịp ${T.late}/${T.pts.length - 1} bước nên sẽ chạy chậm hơn quy hoạch (đường đi không đổi).\n` : '') +
-      `Lệch đường đi giữa hai mẫu: tối đa ${fmt(T.dev, 2)} mm.`);
+      `Lệch đường đi giữa hai mẫu: tối đa ${fmt(T.dev, 2)} mm.` +
+      (cfg.type === 'pick' ? `\nChưa điều khiển tay gắp: robot chỉ đứng yên ${fmt(cfg.wait, 1)} s tại A và B.` : ''));
   }
   updateTjButtons();
   drawTraj();
   drawWsMarkers();
+}
+
+// ===== QUY DAO MAU =====
+// Moi mau sinh tu mot dang chuyen dong + vi tri ngau nhien, roi phai qua planTrajectory() voi dung
+// thoi gian / so lan lap / so diem mau dang nhap: ca duong di phai toi duoc, khong chi cac diem A, B, C.
+const SG_N = 10;
+const SG_ZMIN = 100;   // mm: diem thap nhat cua cong cu, tranh cham mat ban
+const SG_RMIN = 150;   // mm: khoang cach nho nhat toi truc de
+const SG_DOWN = [180, 0, 0];
+// Diem trong mau: [dr, dt, dz] (mm) = ra xa de, sang ngang, len cao so voi vi tri goc; them rpy neu khac SG_DOWN.
+// r(a, b) = so ngau nhien trong khoang
+const SG_SHAPES = {
+  p2: [
+    ['Đi ngang', r => { const d = r(50, 110); return [[0, -d, 0], [0, d, 0]]; }],
+    ['Tiến – lùi', r => { const d = r(40, 75); return [[-d, 0, 0], [d, 0, 0]]; }],
+    ['Nâng thẳng đứng', r => { const d = r(40, 90); return [[0, 0, -d], [0, 0, d]]; }],
+    ['Sang ngang và lên cao', r => { const d = r(50, 100), z = r(30, 70); return [[0, -d, -z], [0, d, z]]; }],
+    ['Tiến ra và hạ xuống', r => { const d = r(40, 70), z = r(30, 60); return [[-d, 0, z], [d, 0, -z]]; }],
+    ['Chéo trên mặt phẳng ngang', r => { const d = r(40, 80), e = r(40, 80); return [[-d, -e, 0], [d, e, 0]]; }],
+    ['Chéo cả ba trục', r => { const d = r(30, 60), e = r(40, 80), z = r(30, 60); return [[d, -e, -z], [-d, e, z]]; }],
+    ['Đi ngang dài', r => { const d = r(120, 180); return [[0, -d, 0], [0, d, 0]]; }],
+    ['Đi ngang, xoay công cụ', r => { const d = r(50, 90), w = r(20, 45); return [[0, -d, 0, [180, 0, -w]], [0, d, 0, [180, 0, w]]]; }],
+    ['Đi ngang, công cụ nghiêng', r => { const d = r(50, 100), w = r(10, 25); return [[0, -d, 0, [180, -w, 0]], [0, d, 0, [180, -w, 0]]]; }],
+  ],
+  p3: [
+    ['Tam giác ngang', r => { const d = r(50, 90), h = r(50, 80); return [[-h, -d, 0], [-h, d, 0], [h, 0, 0]]; }],
+    ['Tam giác đứng', r => { const d = r(50, 90), z = r(40, 70); return [[0, -d, -z], [0, d, -z], [0, 0, z]]; }],
+    ['Vuông góc trên mặt ngang', r => { const d = r(40, 70), e = r(40, 80); return [[-d, -e, 0], [d, -e, 0], [d, e, 0]]; }],
+    ['Nâng lên rồi sang ngang', r => { const d = r(50, 90), z = r(40, 70); return [[0, -d, -z], [0, -d, z], [0, d, z]]; }],
+    ['Sang ngang rồi hạ xuống', r => { const d = r(50, 90), z = r(40, 70); return [[0, -d, z], [0, d, z], [0, d, -z]]; }],
+    ['Tam giác nghiêng', r => { const d = r(50, 90), h = r(40, 60), z = r(30, 60); return [[-h, -d, -z], [-h, d, -z], [h, 0, z]]; }],
+    ['Tiến ra rồi nâng lên', r => { const d = r(40, 65), z = r(40, 70); return [[-d, 0, -z], [d, 0, -z], [d, 0, z]]; }],
+    ['Tam giác ngang nhỏ', r => { const d = r(25, 40), h = r(20, 35); return [[h, -d, 0], [h, d, 0], [-h, 0, 0]]; }],
+    ['Bậc thang', r => { const d = r(50, 80), z = r(25, 50); return [[-d / 2, -d, -z], [d / 2, 0, 0], [-d / 2, d, z]]; }],
+    ['Tam giác ngang, công cụ nghiêng', r => { const d = r(50, 80), h = r(40, 60), w = [180, -r(10, 20), 0]; return [[-h, -d, 0, w], [-h, d, 0, w], [h, 0, 0, w]]; }],
+  ],
+  circle: [
+    ['Vòng rất nhỏ', r => ({ R: r(15, 25) })],
+    ['Vòng nhỏ', r => ({ R: r(25, 35) })],
+    ['Vòng vừa', r => ({ R: r(40, 55) })],
+    ['Vòng lớn', r => ({ R: r(60, 80) })],
+    ['Vòng rất lớn', r => ({ R: r(85, 110) })],
+    ['Vòng ở thấp', r => ({ R: r(30, 60), z: [120, 190] })],
+    ['Vòng ở cao', r => ({ R: r(30, 60), z: [380, 480] })],
+    ['Vòng lệch bên trái', r => ({ R: r(30, 60), phi: [40, 90] })],
+    ['Vòng lệch bên phải', r => ({ R: r(30, 60), phi: [-90, -40] })],
+    ['Vòng với công cụ nghiêng', r => ({ R: r(25, 50), rpy: [180, -r(10, 20), 0] })],
+  ],
+  pline: [
+    ['Zíc zắc 4 điểm', r => { const d = r(30, 50), e = r(30, 45); return [[-d, -1.5 * e, 0], [d, -e / 2, 0], [-d, e / 2, 0], [d, 1.5 * e, 0]]; }],
+    ['Zíc zắc 6 điểm', r => { const d = r(25, 45), e = r(25, 35); return [-2.5, -1.5, -0.5, 0.5, 1.5, 2.5].map((k, i) => [i % 2 ? d : -d, k * e, 0]); }],
+    ['Chữ L', r => { const d = r(40, 70), e = r(50, 90); return [[d, -e, 0], [-d, -e, 0], [-d, e, 0]]; }],
+    ['Chữ U', r => { const d = r(40, 65), e = r(40, 70); return [[d, -e, 0], [-d, -e, 0], [-d, e, 0], [d, e, 0]]; }],
+    ['Chữ Z', r => { const d = r(40, 65), e = r(40, 70); return [[d, -e, 0], [d, e, 0], [-d, -e, 0], [-d, e, 0]]; }],
+    ['Chữ W đứng', r => { const e = r(30, 45), z = r(30, 55); return [-2, -1, 0, 1, 2].map((k, i) => [0, k * e, i % 2 ? -z : z]); }],
+    ['Bậc thang đi lên', r => { const e = r(35, 55), z = r(30, 45); return [[0, -1.5 * e, -z], [0, -e / 2, -z], [0, -e / 2, 0], [0, e / 2, 0], [0, e / 2, z], [0, 1.5 * e, z]]; }],
+    ['Xoắn vuông vào trong', r => { const d = r(50, 70); return [[-d, -d, 0], [d, -d, 0], [d, d, 0], [-d / 2, d, 0], [-d / 2, -d / 3, 0], [d / 3, -d / 3, 0]]; }],
+    ['Vượt vật cản', r => { const e = r(50, 85), z = r(35, 60); return [[0, -e, -z], [0, -e, z], [0, e, z], [0, e, -z]]; }],
+    ['Gấp khúc 5 điểm, công cụ nghiêng', r => { const d = r(25, 45), e = r(30, 45), w = [180, -r(10, 20), 0]; return [-2, -1, 0, 1, 2].map((k, i) => [i % 2 ? d : -d, k * e, 0, w]); }],
+  ],
+  quad: [
+    ['Hình vuông', r => { const d = r(35, 60); return [[-d, -d, 0], [d, -d, 0], [d, d, 0], [-d, d, 0]]; }],
+    ['Hình vuông nhỏ', r => { const d = r(15, 28); return [[-d, -d, 0], [d, -d, 0], [d, d, 0], [-d, d, 0]]; }],
+    ['Chữ nhật ngang', r => { const d = r(25, 45), e = r(65, 100); return [[-d, -e, 0], [d, -e, 0], [d, e, 0], [-d, e, 0]]; }],
+    ['Chữ nhật dọc', r => { const d = r(55, 75), e = r(25, 40); return [[-d, -e, 0], [d, -e, 0], [d, e, 0], [-d, e, 0]]; }],
+    ['Chữ nhật đứng', r => { const e = r(45, 80), z = r(35, 60); return [[0, -e, -z], [0, e, -z], [0, e, z], [0, -e, z]]; }],
+    ['Hình thoi', r => { const d = r(40, 65), e = r(50, 90); return [[-d, 0, 0], [0, -e, 0], [d, 0, 0], [0, e, 0]]; }],
+    ['Hình bình hành', r => { const d = r(30, 50), e = r(40, 60), k = r(20, 35); return [[-d, -e - k, 0], [d, -e + k, 0], [d, e + k, 0], [-d, e - k, 0]]; }],
+    ['Hình thang cân', r => { const d = r(30, 50), e = r(60, 90), k = r(30, 45); return [[-d, -e, 0], [d, -k, 0], [d, k, 0], [-d, e, 0]]; }],
+    ['Chữ nhật nghiêng theo chiều cao', r => { const d = r(35, 55), e = r(45, 75), z = r(20, 45); return [[-d, -e, -z], [d, -e, z], [d, e, z], [-d, e, -z]]; }],
+    ['Hình vuông, công cụ nghiêng', r => { const d = r(30, 50), w = [180, -r(10, 20), 0]; return [[-d, -d, 0, w], [d, -d, 0, w], [d, d, 0, w], [-d, d, 0, w]]; }],
+  ],
+  // A = diem gap, B = diem dat; lift = chieu cao nang; z = khoang cao do goc (mm)
+  pick: [
+    ['Gắp phải, đặt trái', r => { const d = r(60, 110); return { pts: [[0, -d, 0], [0, d, 0]], lift: r(50, 90) }; }],
+    ['Gắp trái, đặt phải', r => { const d = r(60, 110); return { pts: [[0, d, 0], [0, -d, 0]], lift: r(50, 90) }; }],
+    ['Gắp gần, đặt xa', r => { const d = r(45, 75); return { pts: [[-d, 0, 0], [d, 0, 0]], lift: r(50, 90) }; }],
+    ['Gắp xa, đặt gần', r => { const d = r(45, 75); return { pts: [[d, 0, 0], [-d, 0, 0]], lift: r(50, 90) }; }],
+    ['Đặt lên kệ cao hơn', r => { const d = r(60, 100), z = r(30, 60); return { pts: [[0, -d, -z], [0, d, z]], lift: r(40, 70) }; }],
+    ['Lấy từ kệ, đặt xuống thấp', r => { const d = r(60, 100), z = r(30, 60); return { pts: [[0, -d, z], [0, d, -z]], lift: r(40, 70) }; }],
+    ['Chuyển chéo', r => { const d = r(35, 60), e = r(50, 90); return { pts: [[-d, -e, 0], [d, e, 0]], lift: r(50, 90) }; }],
+    ['Chuyển xa sang bên kia', r => { const d = r(130, 180); return { pts: [[0, -d, 0], [0, d, 0]], lift: r(50, 90) }; }],
+    ['Nâng cao qua vật cản', r => { const d = r(60, 100); return { pts: [[0, -d, 0], [0, d, 0]], lift: r(110, 150) }; }],
+    ['Xoay vật khi đặt', r => { const d = r(60, 100), w = r(30, 90); return { pts: [[0, -d, 0], [0, d, 0, [180, 0, w]]], lift: r(50, 90) }; }],
+  ],
+};
+SG_SHAPES.line = SG_SHAPES.p2.map(([name, f]) => [name.replace('Tiến – lùi', 'Tiến thẳng ra trước'), f]);
+SG_SHAPES.hex = SG_SHAPES.circle.map(([name, f]) => [name.replace('Vòng', 'Lục giác'), f]);
+let sg = null;         // { type, items: [{ name, vals, set, ev }], sel }; null = cua so dang dong
+let sgSeed = 1;
+
+function sgMake(type, shape, r) {
+  const [name, make] = shape, g = make(r);
+  const pick = ([a, b]) => r(a, b);
+  const phi = pick(g.phi || [-70, 70]) * RAD, rho = r(240, 400), z = pick(g.z || (type === 'pick' ? [110, 240] : [160, 400]));
+  const at = (dr, dt, dz, rpy = SG_DOWN) => [
+    Math.round((rho + dr) * Math.cos(phi) - dt * Math.sin(phi)),
+    Math.round((rho + dr) * Math.sin(phi) + dt * Math.cos(phi)),
+    Math.round(z + dz), ...rpy];
+  // set: cac o nhap phai doi theo mau
+  if (g.R) return { name, set: { tjR: g.R }, vals: { O: at(0, 0, 0, g.rpy) } };
+  const pts = g.pts || g, vals = {};
+  pts.forEach((p, i) => { vals['ABCDEF'[i]] = [...at(...p), ...(TJ_TYPES[type].va ? [0, 0] : [])]; });
+  return { name, vals, set: type === 'pline' ? { tjPts: pts.length } : g.lift ? { tjLift: g.lift } : {} };
+}
+// Kiem tra ca quy dao voi cai dat dang nhap. ms = thoi gian robot can (TR: doan nao khong kip thi keo dai)
+function sgEval(it, oneLap) {
+  const cfg = tjConfig(it.vals, it.set);
+  if (cfg.err) return { ok: false, cfgErr: cfg.err };
+  if (oneLap) cfg.laps = 1;
+  const samples = sampleTrajectory({ ...cfg, laps: 1 });
+  if (samples.some(s => s.P[2] < SG_ZMIN || Math.hypot(s.P[0], s.P[1]) < SG_RMIN)) return { ok: false };
+  const T = planTrajectory(cfg, currentAngles());
+  if (!T.ok) return { ok: false };
+  let ms = 0;
+  for (let k = 1; k < T.qs.length; k++) ms += Math.max((T.pts[k].t - T.pts[k - 1].t) * 1000, moveMs(T.qs[k - 1], T.qs[k]));
+  return { ok: true, late: T.late, ms };
+}
+function sgGenerate() {
+  let seed = (sgSeed * 7919 + 12345) >>> 0;
+  const rnd = () => { seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0; return seed / 4294967296; };
+  const r = (a, b) => Math.round(a + (b - a) * rnd());
+  const type = $('tjType').value, shapes = SG_SHAPES[type], items = [];
+  let err = '';
+  const end = performance.now() + 4000; // cai dat nang (nhieu vong, nhieu diem mau): khong treo trang
+  // Vong dau moi dang mot mau; dang nao khong ra thi vong sau lay bu dang khac
+  for (let k = 0; items.length < SG_N && k < 3 * SG_N && performance.now() < end; k++) {
+    let found = null;
+    // Uu tien mau robot chay kip quy hoach; sau vai lan thu thi nhan mau chay cham hon
+    for (let t = 0; t < 25 && !(found && (t >= 6 || !found.ev.late)) && performance.now() < end; t++) {
+      const it = sgMake(type, shapes[k % shapes.length], r);
+      if (items.some(o => JSON.stringify(o.vals) === JSON.stringify(it.vals))) continue;
+      it.ev = sgEval(it, true); // thu nhanh 1 vong
+      if (it.ev.cfgErr) { err = it.ev.cfgErr; break; }
+      if (it.ev.ok && (!found || it.ev.late < found.ev.late)) found = it;
+    }
+    if (found) found.ev = sgEval(found); // mau duoc nhan: kiem tra du so vong lap
+    if (found && found.ev.cfgErr) err = found.ev.cfgErr;
+    if (found && found.ev.ok) items.push(found);
+  }
+  return { type, items, sel: -1, err: items.length ? '' : err };
+}
+// Tim mau lam trang ban toi vai giay, nut DUNG KHAN CAP se cham: khong tinh khi robot dang chuyen dong
+function sgRefuse() {
+  if (!(state.trajRun || state.seqRun || state.pending || state.jog)) return false;
+  const msg = 'Robot đang chuyển động hoặc đang bật tay cầm. Chờ robot dừng rồi thử lại.';
+  if (sg) $('sgNote').textContent = msg;
+  else if (!state.trajRun) tjMessage('err', msg);
+  return true;
+}
+function sgOpen() {
+  if (sgRefuse()) return;
+  $('tjSug').classList.add('open');
+  sg = sgGenerate();
+  sgRender();
+}
+function sgClose() {
+  sg = null;
+  $('tjSug').classList.remove('open');
+}
+// Doi thoi gian, so lan lap, so diem mau: kiem tra lai cac mau dang hien
+function sgRecheck() {
+  if (!sg) return;
+  if (sgRefuse()) { sg.stale = true; return; }
+  sg.stale = false;
+  if (!sg.items.length) sg = sgGenerate();
+  else sg.items.forEach(it => { it.ev = sgEval(it); });
+  sgRender();
+}
+function sgUse(k) {
+  if (!sg || sgRefuse()) return;
+  if (sg.stale) sgRecheck(); // cai dat da doi trong luc robot chay
+  const it = sg.items[k];
+  Object.entries(it.vals).forEach(([n, v]) => { tjVals()[n] = v.slice(); });
+  Object.entries(it.set).forEach(([id, v]) => { $(id).value = v; });
+  sg.sel = k;
+  buildTjTable();
+  calcTraj(); // ve do thi va goi sgRender() qua updateTjButtons()
+}
+function sgRender() {
+  if (!sg) return;
+  const busy = !!state.trajRun, n = sg.items.length;
+  $('sgTitle').textContent = 'Quỹ đạo mẫu: ' + TJ_TYPES[sg.type].title;
+  $('sgNote').textContent = sg.err ? 'Chưa đề xuất được: ' + sg.err
+    : n === 0 ? 'Không tìm được mẫu nào với cài đặt này. Thử tăng số điểm mẫu hoặc giảm số lần lặp.'
+    : (n < SG_N ? `Chỉ tìm được ${n} mẫu với cài đặt này. ` : '') +
+      `Cả đường đi nằm trong không gian làm việc, công cụ cao từ ${SG_ZMIN} mm. Bấm "Chọn" để xem trên đồ thị, robot chưa chạy.`;
+  $('btnSgNew').disabled = busy;
+  $('sgList').innerHTML = sg.items.map((it, k) => {
+    const pts = Object.entries(it.vals).map(([p, v]) => `${p} (${v.slice(0, 3).join(', ')})`).join(' → ');
+    const tilt = Object.values(it.vals).some(v => v.slice(3, 6).some((x, i) => x !== SG_DOWN[i]));
+    const rpy = tilt ? '<div class="lim">Roll, Pitch, Yaw: ' + [...new Set(Object.values(it.vals).map(v => v.slice(3, 6).join(', ')))].join(' → ') + ' °</div>' : '';
+    const t = !it.ev.ok ? 'Không hợp lệ với cài đặt hiện tại'
+      : `Chạy ${fmt(it.ev.ms / 1000, 1)} s` + (it.ev.late ? ' (chậm hơn quy hoạch)' : '');
+    return `<div class="sg-it ${k === sg.sel ? 'sel' : ''}"><div><div>${k + 1}. ${it.name}</div>` +
+      `<div class="lim">${pts}${it.set.tjR ? `, R = ${it.set.tjR}` : ''}${it.set.tjLift ? `, nâng ${it.set.tjLift}` : ''} mm</div>${rpy}<div class="lim">${t}</div></div>` +
+      `<button class="small" data-sg="${k}" ${busy || !it.ev.ok ? 'disabled' : ''}>${k === sg.sel ? 'Đã chọn' : 'Chọn'}</button></div>`;
+  }).join('');
 }
 
 const TJ_COLORS = ['#2f6fdb', '#c62828', '#1e8e4e', '#b07a00', '#7b3fb5', '#0b8a99'];
@@ -1428,7 +2185,7 @@ async function runTraj() {
     if (!state.trajStop) {
       state.trajPhase = 'run';
       tjMessage('', 'Robot đang chạy quỹ đạo…');
-      r = await runCmd('TR', total + 30000);
+      r = await runCmd('TR', total + T.ms + 30000);
       if (!r.ok) throw new Error(r.err || 'TR bị từ chối');
     }
   } catch (e) { err = e.message; }
@@ -1542,6 +2299,7 @@ function buildJog() {
   $('jgCap').textContent = 'Ở 100 %: ' + JOINTS.map((_, i) => `K${i + 1} ${fmt(jogCap(i), 1)}°/s`).join(', ');
   $('btnJogStart').onclick = startJog;
   $('btnJogStop').onclick = stopJog;
+  $('btnJgHelp').onclick = () => { const o = $('jgHelp').classList.toggle('open'); $('btnJgHelp').setAttribute('aria-expanded', o); };
   setInterval(jogTick, JG_SEND_MS);
   document.addEventListener('visibilitychange', () => { if (document.hidden) jogZero(); });
   window.addEventListener('gamepaddisconnected', jogZero);
@@ -1551,6 +2309,8 @@ function buildJog() {
 buildCp();
 buildJog();
 buildJointRows();
+jtLoad();
+buildJt();
 buildWorkspace();
 ['ikX', 'ikY', 'ikZ', 'ikRoll', 'ikPitch', 'ikYaw'].forEach(id => $(id).addEventListener('input', () => {
   calcIK();
@@ -1562,7 +2322,6 @@ setConnected(false);
 setLocked(null);
 
 $('btnSendJ').onclick = sendJ;
-$('fkCap').textContent = 'Ở 100 %: ' + PULSE_PER_DEG.map((p, i) => `K${i + 1} ${fmt(1000 / STEP_MS / p, 1)}°/s`).join(', ');
 $('fkPct').addEventListener('input', onFkPct);
 $('btnFkPreview').onclick = () => pvFromInputs(true);
 $('btnIkPreview').onclick = pvFromIk;
@@ -1571,7 +2330,10 @@ $('btnPvSend').onclick = pvSend;
 $('btnPvCancel').onclick = pvClear;
 pvRender();
 $('btnSvSave').onclick = svSave;
+$('btnSvPlay').onclick = () => pvSetSeq(true);
+$('btnSvRun').onclick = svRunAll;
 $('svName').addEventListener('keydown', e => { if (e.key === 'Enter') svSave(); });
+buildEd();
 svLoad();
 svRender();
 $('btnHome').onclick = () => { setJointInputs([0, 0, 0, 0, 0, 0]); sendJ(); };
@@ -1584,17 +2346,29 @@ $('ikSolWrap').addEventListener('change', e => {
 });
 buildTjTable();
 calcTraj();
-$('tjType').addEventListener('change', () => { buildTjTable(); calcTraj(); });
+$('tjType').addEventListener('change', tjChangeType);
+$('tjN').addEventListener('change', () => { const v = parseFloat($('tjN').value); if (v >= 4 && v <= 100) tjNUser = Math.round(v); });
+$('tjPts').addEventListener('change', () => { buildTjTable(); calcTraj(); });
+['tjLift', 'tjWait'].forEach(id => $(id).addEventListener('change', calcTraj));
+$('tjWait').addEventListener('change', sgRecheck);
 ['tjH', 'tjLaps', 'tjN', 'tjR', 'tjArcs'].forEach(id => $(id).addEventListener('change', calcTraj));
+['tjH', 'tjLaps', 'tjN', 'tjArcs'].forEach(id => $(id).addEventListener('change', sgRecheck));
+['tjR', 'tjLift', 'tjPts', 'tjTable'].forEach(id => $(id).addEventListener('change', () => { if (sg) { sg.sel = -1; sgRender(); } })); // tu sua so: khong con la mau
+$('btnTjSug').onclick = () => (sg ? sgClose() : sgOpen());
+$('btnSgNew').onclick = () => { if (!sgRefuse()) { sgSeed++; sgOpen(); } };
+$('btnSgClose').onclick = sgClose;
+$('sgList').addEventListener('click', e => { if (e.target.dataset.sg) sgUse(+e.target.dataset.sg); });
+document.addEventListener('keydown', e => { if (e.key === 'Escape' && sg) sgClose(); });
 $('tjTable').addEventListener('change', e => {
-  TJ_VALUES[e.target.dataset.pt][+e.target.dataset.i] = parseFloat(e.target.value);
+  tjVals()[e.target.dataset.pt][+e.target.dataset.i] = parseFloat(e.target.value);
   calcTraj();
 });
 $('tjTable').addEventListener('click', e => {
   const n = e.target.dataset.take;
   if (!n) return;
   const { p, R } = fk(jointInputs());
-  [...p, ...rToRpy(R)].forEach((v, i) => { TJ_VALUES[n][i] = +v.toFixed(3); });
+  [...p, ...rToRpy(R)].forEach((v, i) => { tjVals()[n][i] = +v.toFixed(3); });
+  if (sg) sg.sel = -1;
   buildTjTable(); calcTraj();
 });
 $('btnTjPlan').onclick = calcTraj;
@@ -1638,6 +2412,7 @@ document.querySelectorAll('[data-go]').forEach(b => b.addEventListener('click', 
 document.getElementById('btnEstop').addEventListener('click', () => {
   state.trajStop = true;
   state.moveStop = true;
+  state.seqStop = true;
   pvClear();
   if (writer) {
     writer.write(enc.encode('S\n')).catch(() => {});
@@ -1732,7 +2507,7 @@ new GLTFLoader().loadAsync('Robot.glb').then(gltf => {
     found.add(obj.name);
   });
   scene.remove(root);
-  statusEl.textContent = `Đã nạp Robot.glb (${[...found].join(', ')}).`;
+  statusEl.textContent = ''; // nap xong: khong hien thong bao (chi hien khi loi)
   update3D();
 }).catch(err => {
   statusEl.textContent = 'Không nạp được Robot.glb: ' + err.message + ' (mở qua máy chủ cục bộ, không mở trực tiếp file)';
