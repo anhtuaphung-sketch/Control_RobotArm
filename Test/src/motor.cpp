@@ -77,14 +77,65 @@ void getJointAnglesDeg(double qDeg[NUM_MOTORS])
 // Doc het ky tu dang cho, tra ve true neu co S (dung khan cap)
 static bool stopRequested();
 
+// Trang thai lan quay gan nhat (true = bi S dung giua chung)
+static bool moveAborted = false;
+
+bool lastMoveAborted()
+{
+    return moveAborted;
+}
+
+// Toc do toi da cua khop dan dau (xung/s)
+static const float V_LIMIT_PPS = 1e6f / (2.0f * (float)STEP_HALF_PERIOD_US);
+
+// Nua chu ky xung (us) cho xung thu s (0-based) cua doan co n xung o khop dan dau.
+// Hinh thang: tang toc theo can(2 * acc * s), giam toc theo dec, tran o vMax. acc / dec <= 0: khong ramp.
+static unsigned long rampHalfUs(long s, long n, float vMax, float acc, float dec)
+{
+    float v = vMax;
+
+    if (acc > 0.0f)
+    {
+        v = fminf(v, sqrtf(2.0f * acc * ((float)s + 0.5f)));
+    }
+    if (dec > 0.0f)
+    {
+        v = fminf(v, sqrtf(2.0f * dec * ((float)(n - s) - 0.5f)));
+    }
+
+    unsigned long half = (unsigned long)(1e6f / (2.0f * v));
+    return (half < STEP_HALF_PERIOD_US) ? STEP_HALF_PERIOD_US : half;
+}
+
+// Gia toc yeu cau khong duoc vuot MOVE_ACCEL_PPS2 (muc da thu tren may)
+static float clampAccel(float a)
+{
+    if (MOVE_ACCEL_PPS2 > 0.0f && !(a > 0.0f && a <= MOVE_ACCEL_PPS2))
+    {
+        return MOVE_ACCEL_PPS2;
+    }
+    return a;
+}
+
+bool moveToJointAnglesDeg(const double qDeg[NUM_MOTORS])
+{
+    return moveToJointAnglesDeg(qDeg, V_LIMIT_PPS, MOVE_ACCEL_PPS2, MOVE_ACCEL_PPS2);
+}
+
 // ==================================================
-// QUAY 6 KHOP DONG THOI (thuat toan DDA)
+// QUAY 6 KHOP DONG THOI (thuat toan DDA + ramp hinh thang)
 // Khop nao can nhieu xung hon thi xung day hon; moi khop
 // dung dung so xung can thiet, nen ca 6 khop den dich cung luc.
 // Nhan S trong luc quay: dung ngay, vi tri dung theo so xung da phat
 // ==================================================
-bool moveToJointAnglesDeg(const double qDeg[NUM_MOTORS])
+bool moveToJointAnglesDeg(const double qDeg[NUM_MOTORS], float vMaxPps, float accPps2, float decPps2)
 {
+    moveAborted = false;
+
+    const float vMax = (vMaxPps >= 1.0f && vMaxPps <= V_LIMIT_PPS) ? vMaxPps : V_LIMIT_PPS;
+    const float acc = clampAccel(accPps2);
+    const float dec = clampAccel(decPps2);
+
     if (!motorsLocked)
     {
         Serial.println("Hay khoa driver truoc khi quay!");
@@ -144,6 +195,8 @@ bool moveToJointAnglesDeg(const double qDeg[NUM_MOTORS])
             break;
         }
 
+        unsigned long half = rampHalfUs(s, maxDelta, vMax, acc, dec);
+
         for (int i = 0; i < NUM_MOTORS; i++)
         {
             stepNow[i] = false;
@@ -162,7 +215,7 @@ bool moveToJointAnglesDeg(const double qDeg[NUM_MOTORS])
             }
         }
 
-        delayMicroseconds(STEP_HALF_PERIOD_US);
+        delayMicroseconds(half);
 
         for (int i = 0; i < NUM_MOTORS; i++)
         {
@@ -173,12 +226,13 @@ bool moveToJointAnglesDeg(const double qDeg[NUM_MOTORS])
             }
         }
 
-        delayMicroseconds(STEP_HALF_PERIOD_US);
+        delayMicroseconds(half);
     }
 
     // Giu dong co sau khi quay xong (ca khi bi dung)
     lockMotors();
 
+    moveAborted = aborted;
     if (aborted)
     {
         Serial.println("Huy lenh: DUNG KHAN CAP (S), driver van khoa");
@@ -309,9 +363,13 @@ bool runTrajectoryDeg(double qDeg[][NUM_MOTORS], const double dtMs[], int n, int
             }
         }
 
-        // Cho het thoi gian doan (neu da toi som)
+        // Cho het thoi gian doan (neu da toi som, hoac doan dung yen). Van nhan S trong luc cho
         while ((long)(micros() - segEnd) < 0)
         {
+            if (stopRequested())
+            {
+                return false;
+            }
         }
 
         unsigned long now = micros();
@@ -353,7 +411,14 @@ static bool parseVelocityLine(const String &line, double v[NUM_MOTORS])
         {
             end = len;
         }
-        v[n++] = line.substring(pos, end).toFloat();
+        String tok = line.substring(pos, end);
+        char *stop;
+        double x = strtod(tok.c_str(), &stop);
+        if (stop == tok.c_str() || *stop != '\0' || !isfinite(x))
+        {
+            return false; // dong V bi hong: bo qua, giu van toc cu (watchdog 300 ms lo phan con lai)
+        }
+        v[n++] = x;
         pos = end;
     }
 

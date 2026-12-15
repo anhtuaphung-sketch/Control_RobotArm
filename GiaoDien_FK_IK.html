@@ -218,7 +218,9 @@
       <button id="btnLock">Khóa (L)</button>
       <button id="btnUnlock">Mở khóa (U)</button>
       <button id="btnZero" class="danger">Đặt góc 0 (Z)</button>
+      <button id="btnLink" title="Gửi 3000 dòng dữ liệu thử xuống ESP32. Robot không chạy">Kiểm tra đường truyền</button>
     </div>
+    <p class="wsleg" id="lkMsg"></p>
     <div class="readout" id="fwReadout">
       <span>Góc đọc từ robot</span><b id="fwAngles">–</b>
       <span>Vị trí từ firmware</span><b id="fwPos">–</b>
@@ -315,8 +317,8 @@
       <section id="jtEdit">
         <h2 id="jtTitle"></h2>
         <div class="ed-f"><label>Tốc độ tối đa</label><input type="number" id="jtV" min="0.1" step="any"> °/s <span class="lim" id="jtVMax"></span></div>
-        <div class="ed-f"><label>Tăng tốc</label><input type="number" id="jtA" min="0" step="any"> °/s² <span class="lim">0 = không giới hạn</span></div>
-        <div class="ed-f"><label>Giảm tốc</label><input type="number" id="jtD" min="0" step="any"> °/s² <span class="lim">0 = không giới hạn</span></div>
+        <div class="ed-f"><label>Tăng tốc</label><input type="number" id="jtA" min="0" step="any"> °/s² <span class="lim">0 = theo mức của firmware</span></div>
+        <div class="ed-f"><label>Giảm tốc</label><input type="number" id="jtD" min="0" step="any"> °/s² <span class="lim">0 = theo mức của firmware</span></div>
         <p class="wsleg" id="jtInfo"></p>
         <div class="err-text" id="jtErr"></div>
         <div class="btns">
@@ -399,6 +401,7 @@
 
 <script>
 
+// MATH:BEGIN (inverseKinematics va FK phai khop kinematics.cpp)
 const NUM = 6;
 const JOINTS = [
   { name: 'Khớp 1', min: -170, max: 170, ratio: 8 },
@@ -655,6 +658,8 @@ function listSolutions(P, R06, qCur) {
   return { status: 'OK', rows };
 }
 
+// MATH:END
+
 const IK_MSG = {
   OK: null,
   BAD_APPROACH: 'Vector tiếp cận bằng 0.',
@@ -683,16 +688,26 @@ const state = {
   jogSending: false,// dang gui V (tat truoc khi gui S)
   moveStop: false, // da bam dung khan cap trong luc gui lenh FK
 };
-let port = null, writer = null, reader = null;
+let port = null, writer = null, reader = null, readDone = null, probing = false;
+// Kha nang cua firmware dang noi (lenh INFO). Mac dinh = firmware cu: bo dem nhan 256 byte, chua co JV
+const FW_OLD = { window: 2, jv: false, ck: false };
+let fw = FW_OLD;
 const enc = new TextEncoder();
 
 const $ = id => document.getElementById(id);
 const fmt = (v, n = 2) => (Math.round(v * 10 ** n) / 10 ** n).toFixed(n);
 
+// Gom cac dong trong 50 ms roi ghi mot lan: khi nap quy dao co hang tram dong, ghi tung dong bat trang tinh lai bo cuc
+let logBuf = '', logTimer = null;
 function log(text) {
-  const el = $('log');
-  el.textContent += text;
-  if (el.textContent.length > 30000) el.textContent = el.textContent.slice(-20000);
+  logBuf += text;
+  if (logTimer === null) logTimer = setTimeout(logFlush, 50);
+}
+function logFlush() {
+  logTimer = null;
+  const el = $('log'), t = el.textContent + logBuf;
+  logBuf = '';
+  el.textContent = t.length > 30000 ? t.slice(-20000) : t;
   el.scrollTop = el.scrollHeight;
 }
 
@@ -743,55 +758,159 @@ function updateFK() {
   window.update3D?.();
 }
 
+// Toc do cong COM: firmware moi dung 921600, firmware cu 115200. Thu toc do da dung lan truoc truoc tien.
+const BAUDS = [921600, 115200], BAUD_KEY = 'canhtay.baud.v1';
+let baud = 0;
 async function connect() {
   if (!('serial' in navigator)) { alert('Trình duyệt không hỗ trợ Web Serial. Hãy dùng Chrome hoặc Edge.'); return; }
+  let p = null, last = 0;
+  try { p = await navigator.serial.requestPort(); }
+  catch (e) { log('! Lỗi kết nối: ' + e.message + '\n'); return; }
+  try { last = +localStorage.getItem(BAUD_KEY); } catch (e) {  }
+  $('btnConnect').disabled = true;
+  $('pillConn').textContent = 'Đang dò tốc độ…';
+  let found = false;
   try {
-    port = await navigator.serial.requestPort();
-    await port.open({ baudRate: 115200 });
-    writer = port.writable.getWriter();
-    readLoop();
-    setConnected(true);
-    log('--- Đã kết nối ---\n');
-    await runCmd('P').catch(() => {});
-  } catch (e) {
-    log('! Lỗi kết nối: ' + e.message + '\n');
+    for (const b of [...BAUDS].sort((x, y) => (y === last) - (x === last))) {
+      // Bo dem mac dinh chi 255 byte: trang ban ve do thi la tran, trinh duyet bao loi va mat ket noi
+      await p.open({ baudRate: b, bufferSize: 16384 });
+      port = p;
+      writer = port.writable.getWriter();
+      probing = true;
+      readDone = readLoop(port);
+      found = await probeFirmware();
+      probing = false;
+      if (found) { baud = b; break; }
+      if (port !== p) break; // rut cap trong luc do
+      await closePort();
+    }
+  } catch (e) { log('! Lỗi kết nối: ' + e.message + '\n'); }
+  probing = false;
+  $('btnConnect').disabled = false;
+  if (!found) {
+    setConnected(false);
+    log('! ESP32 không trả lời ở ' + BAUDS.join(' hoặc ') + ' baud. Kiểm tra cáp, đúng cổng COM, và serial monitor đã đóng chưa.\n');
+    showCmdError('ESP32 không trả lời. Kiểm tra cáp, cổng COM, và đóng serial monitor nếu đang mở.');
+    return;
   }
+  try { localStorage.setItem(BAUD_KEY, baud); } catch (e) {  }
+  setConnected(true);
+  log(`--- Đã kết nối, ${baud} baud ---\n`);
+  if (!fw.jv) log('! Firmware cũ (chưa có INFO / JV): HMI dùng cách gửi cũ, chậm hơn. Nên nạp firmware mới.\n');
+  await runCmd('P').catch(() => {});
+}
+// Hoi INFO cho toi khi doc duoc cau tra loi. Mo cong co the lam ESP32 khoi dong lai nen phai thu vai lan.
+// Firmware cu tra loi "khong hop le": van la dung toc do, chi khong co cac kha nang moi.
+async function probeFirmware() {
+  let heard = false;
+  for (let k = 0; k < 3 && writer; k++) {
+    const r = await runCmd('INFO', 1200).catch(() => null);
+    if (!r) break;
+    if (r.ok || r.err.includes('khong hop le')) return true;
+    if (r.err.includes('khởi động lại')) { heard = true; await sleep(500); }
+  }
+  return heard && !!writer;
 }
 async function disconnect() {
-  try {
-    if (reader) await reader.cancel();
-    if (writer) { writer.releaseLock(); writer = null; }
-    if (port) await port.close();
-  } catch (e) {  }
-  port = null;
+  await closePort();
   setConnected(false);
   log('--- Đã ngắt kết nối ---\n');
 }
-async function readLoop() {
-  reader = port.readable.pipeThrough(new TextDecoderStream()).getReader();
+async function closePort() {
+  const p = port;
+  port = null; // bao cho readLoop biet la chu dong ngat
+  try { if (reader) await reader.cancel(); } catch (e) {  }
+  await readDone;
+  try { writer.releaseLock(); } catch (e) {  }
+  writer = null;
+  try { await p.close(); } catch (e) { log('! Đóng cổng lỗi: ' + e.message + '\n'); }
+}
+// Loi nhat thoi (nhieu duong truyen, tran bo dem) chi huy luong doc hien tai: lay luong moi va doc tiep.
+// port.readable = null nghia la mat cong that (rut cap).
+async function readLoop(p) {
   let buf = '';
-  try {
-    while (true) {
-      const { value, done } = await reader.read();
-      if (done) break;
-      buf += value;
-      let i;
-      while ((i = buf.indexOf('\n')) >= 0) {
-        const line = buf.slice(0, i).replace(/\r$/, '');
-        buf = buf.slice(i + 1);
-        onLine(line);
+  while (port === p && p.readable) {
+    const dec = new TextDecoder();
+    reader = p.readable.getReader();
+    try {
+      while (true) {
+        const { value, done } = await reader.read();
+        if (done) break;
+        buf += dec.decode(value, { stream: true });
+        let i;
+        while ((i = buf.indexOf('\n')) >= 0) {
+          const line = buf.slice(0, i).replace(/\r$/, '');
+          buf = buf.slice(i + 1);
+          try { onLine(line); } catch (e) { console.error(e); } // loi giao dien khong duoc lam dung viec doc serial
+        }
       }
+    } catch (e) {
+      if (!probing) log('! Đọc serial lỗi: ' + e.message + '\n'); // dang do toc do: sai baud thi loi la binh thuong
+      buf = '';
+      await sleep(20);
+    } finally {
+      try { reader.releaseLock(); } catch (e) {  }
+      reader = null;
     }
-  } catch (e) {
-    log('! Đọc serial lỗi: ' + e.message + '\n');
-  } finally {
-    try { reader.releaseLock(); } catch (e) {  }
-    reader = null;
-    if (port) { setConnected(false); port = null; }
   }
+  if (port === p) { // mat cong ngoai y muon
+    port = null;
+    try { writer.releaseLock(); } catch (e) {  }
+    writer = null;
+    p.close().catch(() => {});
+    setConnected(false);
+    log('--- Mất kết nối cổng COM ---\n');
+    showCmdError('Mất kết nối cổng COM. Kết nối lại, rồi kiểm tra vị trí thật của tay trước khi chạy.');
+  }
+}
+// Kem ma kiem tra CRC-8 (xem stripChecksum trong main.cpp): dong bi hong tren duong truyen se bi tu choi
+// thay vi chay toi mot goc sai. Khong dung cho S va V: hai lenh do gui thang qua writer.
+function wire(line) {
+  if (!fw.ck) return line + '\n';
+  let c = 0;
+  for (const b of enc.encode(line)) {
+    c ^= b;
+    for (let i = 0; i < 8; i++) c = (c & 0x80 ? (c << 1) ^ 0x07 : c << 1) & 0xff;
+  }
+  return `${line}*${c.toString(16).toUpperCase().padStart(2, '0')}\n`;
+}
+// Kiem tra duong truyen: nap nhieu lan mot quy dao dung yen tai cho (TB / TP, khong gui TR) nen robot khong chay
+async function linkTest() {
+  const out = t => { $('lkMsg').textContent = t; };
+  if (!writer) { out('Chưa kết nối cổng COM.'); return; }
+  if (state.pending || state.jog || state.trajRun || state.seqRun || !state.cur) { out('Robot đang bận hoặc chưa đọc góc. Bấm "Đọc P" rồi thử lại.'); return; }
+  const N = 300, ROUNDS = 10, lines = Array(N).fill(`TP ${state.cur.map(v => fmt(v, 2)).join(' ')} 10`);
+  let bad = 0, ms = 0, why = '';
+  $('btnLink').disabled = true;
+  for (let k = 1; k <= ROUNDS && writer; k++) {
+    out(`Đang kiểm tra ${k}/${ROUNDS}… (robot không chạy)`);
+    const t0 = performance.now();
+    let r = await runCmd('TB ' + N, 3000).catch(e => ({ ok: false, err: e.message }));
+    if (r.ok) r = await runStream(lines, { idleMs: 3000 }).catch(e => ({ ok: false, err: e.message }));
+    if (r.ok) ms += performance.now() - t0; else { bad++; why = r.err; await sleep(300); }
+  }
+  $('btnLink').disabled = false;
+  const good = ROUNDS - bad;
+  out(bad ? `LỖI ${bad}/${ROUNDS} lần ở ${baud} baud: ${why}. Đổi cáp USB hoặc cổng USB${baud > 115200 ? ', hoặc đặt SERIAL_BAUD về 115200' : ''}.`
+          : `Tốt: ${ROUNDS * N} dòng không lỗi ở ${baud} baud. Nạp ${N} điểm mất ${fmt(ms / good / 1000, 2)} s.`);
+}
+function applyFirmware(line) {
+  const f = Object.fromEntries([...line.matchAll(/(\w+)=(\d+)/g)].map(m => [m[1], +m[2]]));
+  if (!(f.cua_so >= 1 && f.nua_chu_ky_us > 0 && f.gia_toc >= 0)) return;
+  fw = { window: f.cua_so, jv: f.jv === 1, ck: f.ck === 1 };
+  const step = 2 * f.nua_chu_ky_us / 1000;
+  if (step === STEP_MS && f.gia_toc === FW_ACCEL_PPS2) return;
+  STEP_MS = step;
+  FW_ACCEL_PPS2 = f.gia_toc;
+  log(`--- Đồng bộ theo firmware: ${step} ms/xung, gia tốc ${f.gia_toc} xung/s²\n`);
+  jtLoad();
+  jgShowCap();
+  jtRefreshPreview();
+  calcTraj();
 }
 function setConnected(on) {
   if (!on) {
+    fw = FW_OLD;
     if (state.pending) { const p = state.pending; state.pending = null; clearTimeout(p.timer); p.resolve({ ok: false, err: 'Mất kết nối' }); }
     state.jog = false; state.jogSending = false;
     updateJogButtons();
@@ -810,11 +929,11 @@ function runCmd(line, timeoutMs = 60000) {
     const p = { err: null, resolve };
     p.timer = setTimeout(() => {
       state.pending = null;
-      resolve({ ok: false, err: 'Quá 60 giây không có phản hồi' });
+      resolve({ ok: false, err: `Quá ${Math.round(timeoutMs / 1000)} giây không có phản hồi` });
     }, timeoutMs);
     state.pending = p;
-    log('> ' + line + '\n');
-    writer.write(enc.encode(line + '\n')).catch(e => {
+    if (!probing) log('> ' + line + '\n');
+    writer.write(enc.encode(wire(line))).catch(e => {
       clearTimeout(p.timer);
       state.pending = null;
       reject(e);
@@ -822,8 +941,46 @@ function runCmd(line, timeoutMs = 60000) {
   });
 }
 
+// Gui luong nhieu dong (TP) nhung khong cho tung dong: toi da fw.window dong chua duoc ESP32 tra loi.
+// Moi dong duoc tra loi bang mot dong "Nhap lenh tiep theo", nen dem so lan tra loi de biet dong nao da xong.
+// fw.window do firmware bao (INFO). Khong tu tang: bo dem nhan cua ESP32 tran thi mat ky tu ma khong bao loi.
+function runStream(lines, { shouldStop = () => false, onProgress = () => {}, idleMs = 10000 } = {}) {
+  if (!writer) return Promise.reject(new Error('Chưa kết nối'));
+  if (state.pending) return Promise.reject(new Error('ESP32 đang thực hiện lệnh trước'));
+  return new Promise(resolve => {
+    const p = { err: null, sent: 0, got: 0, timer: null, stopped: false };
+    const finish = r => { clearTimeout(p.timer); if (state.pending === p) state.pending = null; resolve(r); };
+    const arm = () => {
+      clearTimeout(p.timer);
+      p.timer = setTimeout(() => finish({ ok: false, err: 'Quá 10 giây không có phản hồi' }), idleMs);
+    };
+    const sendNext = () => {
+      while (p.sent < lines.length && p.sent - p.got < fw.window && !p.err) {
+        if (shouldStop()) { p.stopped = true; break; }
+        const line = lines[p.sent++];
+        log('> ' + line + '\n');
+        writer.write(enc.encode(wire(line))).catch(e => finish({ ok: false, err: e.message }));
+      }
+      if (p.stopped && p.got >= p.sent) finish({ ok: true, stopped: true }); // dung truoc khi gui dong nao dang cho
+    };
+    p.onPrompt = () => {
+      p.got++;
+      arm();
+      onProgress(p.got);
+      // Het dong, hoac da loi / dung va cac dong dang cho deu da tra loi
+      if (p.err ? p.got >= p.sent : (p.got >= lines.length || p.stopped && p.got >= p.sent)) {
+        return finish({ ok: !p.err, err: p.err, stopped: p.stopped });
+      }
+      sendNext();
+    };
+    p.finish = p.resolve = finish;
+    state.pending = p;
+    arm();
+    sendNext();
+  });
+}
 function onLine(line) {
-  if (!(state.jog && line.startsWith('Goc khop'))) log(line + '\n');
+  if (!probing && !(state.jog && line.startsWith('Goc khop'))) log(line + '\n');
 
   if (line.includes('Goc khop (do):')) {
     const q = [...(state.cur || [0, 0, 0, 0, 0, 0])];
@@ -847,19 +1004,28 @@ function onLine(line) {
   if (line.includes('>>> LOCK')) setLocked(true);
   if (line.includes('>>> UNLOCK')) setLocked(false);
 
-  if (state.pending && line.includes('ESP32 + TB6600 + NEMA17')) {
-    const p = state.pending;
-    state.pending = null;
-    clearTimeout(p.timer);
-    p.resolve({ ok: false, err: 'ESP32 vừa khởi động lại, lệnh bị mất' });
-  }
-  if (state.pending) {
-    if (ERR_KEYS.some(k => line.includes(k))) state.pending.err = line;
-    if (line.startsWith('Nhap lenh tiep theo')) {
+  if (line.startsWith('INFO:')) applyFirmware(line);
+
+  if (line.includes('ESP32 + TB6600 + NEMA17')) {
+    state.trajStop = state.moveStop = state.seqStop = true; // khong gui tiep cac lenh cua chuoi dang chay
+    if (state.pending) {
       const p = state.pending;
       state.pending = null;
       clearTimeout(p.timer);
-      p.resolve({ ok: !p.err, err: p.err });
+      (p.finish || p.resolve)({ ok: false, err: 'ESP32 vừa khởi động lại, lệnh bị mất' });
+    }
+    showCmdError('ESP32 vừa khởi động lại và coi tư thế hiện tại là góc 0. Nếu tay không ở tư thế 0, đưa tay về đúng tư thế đó rồi bấm "Đặt góc 0 (Z)" trước khi chạy.');
+  }
+  if (state.pending) {
+    if (!state.pending.err && ERR_KEYS.some(k => line.includes(k))) state.pending.err = line; // giu loi dau tien: cac loi sau chi la he qua
+    if (line.startsWith('Nhap lenh tiep theo')) {
+      const p = state.pending;
+      if (p.onPrompt) { p.onPrompt(); }   // dang gui luong (runStream): moi dong duoc tra loi mot lan
+      else {
+        state.pending = null;
+        clearTimeout(p.timer);
+        p.resolve({ ok: !p.err, err: p.err });
+      }
     }
   }
 }
@@ -914,6 +1080,13 @@ function mvPlan(from, to, pct, mv) {
     if (!(r[i] > 0)) return;
     const ppd = PULSE_PER_DEG[i];
     v = Math.min(v, lim[i].vmax * ppd / 1000 / r[i]);                       // deg/s -> xung/ms
+  });
+  // Gia toc khong vuot muc cua firmware, ke ca khi o tang / giam toc = 0: khong co ramp thi dong co mat buoc
+  const tMin = FW_ACCEL_PPS2 > 0 ? v * 1e6 / FW_ACCEL_PPS2 : 0;
+  ta = Math.max(ta, tMin); td = Math.max(td, tMin);
+  JOINTS.forEach((_, i) => {
+    if (!(r[i] > 0)) return;
+    const ppd = PULSE_PER_DEG[i];
     if (lim[i].amax > 0) ta = Math.max(ta, r[i] * v / (lim[i].amax * ppd / 1e6)); // deg/s^2 -> xung/ms^2
     if (lim[i].dmax > 0) td = Math.max(td, r[i] * v / (lim[i].dmax * ppd / 1e6));
   });
@@ -958,25 +1131,37 @@ function mvSamples(from, to, pl) {
     return { q: s === pl.D ? to : from.map((v, i) => v + (to[i] - v) * s / pl.D), dt };
   });
 }
-// Lenh J khong co tham so toc do: khi cham hon 100 % hoac co tang / giam toc thi gui quy dao (TB / TP / TR).
-// TB can it nhat 2 diem nen neu chi co 1 doan thi diem dich duoc gui hai lan.
+// Lenh chay toi mot diem: J (toc do va gia toc toi da), hoac JV khi cham hon / co gioi han rieng.
+// null: firmware cu khong co JV (phai gui TB / TP / TR) hoac chua biet goc hien tai.
+function moveLine(to, mv, pct) {
+  const q = fmtQ(to);
+  if (pct === 100 && !mv.acc && !mv.dec && jtIsDefault()) return 'J ' + q;
+  if (!state.cur || !fw.jv) return null;
+  const pl = mvPlan(state.cur, to, pct, mv);
+  if (pl.ms === 0) return 'J ' + q;
+  const acc = t => fmt(t > 0 ? pl.v / t * 1e6 : 0, 3); // xung/ms / ms -> xung/s^2
+  return `JV ${fmt(pl.v * 1000, 2)} ${acc(pl.ta)} ${acc(pl.td)} ${q}`;
+}
+const moveTimeout = (to, mv, pct) => (state.cur ? mvPlan(state.cur, to, pct, mv).ms : 0) + 60000;
+// Firmware cu: TB can it nhat 2 diem nen neu chi co 1 doan thi diem dich duoc gui hai lan.
 async function sendFkMove(to, mv = MV_DEFAULT, base = fkPct()) {
-  const q = to.map(v => fmt(v, 2)).join(' ');
   const pct = Math.max(1, base * mv.speed / 100);
-  if (pct === 100 && !mv.acc && !mv.dec && jtIsDefault()) return exec('J ' + q);
+  state.moveStop = false;
+  const one = moveLine(to, mv, pct);
+  if (one) return exec(one, moveTimeout(to, mv, pct));
   if (!state.cur) { showCmdError('Chưa biết góc hiện tại nên không tính được tốc độ. Bấm "Đọc P" trước.'); return false; }
   const pl = mvPlan(state.cur, to, pct, mv);
-  if (pl.ms === 0) return exec('J ' + q);
+  if (pl.ms === 0) return exec('J ' + fmtQ(to));
   const pts = mvSamples(state.cur, to, pl);
-  const tp = (p, dec) => `TP ${p.map(v => fmt(v, dec)).join(' ')} `;
-  const lines = pts.map((p, k) => [k === pts.length - 1 ? tp(to, 2) + fmt(p.dt, 1) : tp(p.q, 4) + fmt(p.dt, 1)]);
-  if (lines.length === 1) lines.push([tp(to, 2) + '1']);
-  state.moveStop = false;
-  for (const [line, timeout] of [['TB ' + lines.length], ...lines, ['TR', pl.ms + 30000]]) {
-    if (!await exec(line, timeout)) return false;
-    // TR bi dung bang S khong bao loi, nen phai kiem tra co nay
-    if (state.moveStop) { showCmdError('Đã dừng khẩn cấp.'); return false; }
-  }
+  const tp = (p, dec) => `TP ${p.map(v => +fmt(v, dec)).join(' ')} `;
+  const lines = pts.map((p, k) => (k === pts.length - 1 ? tp(to, 2) : tp(p.q, 4)) + fmt(p.dt, 1));
+  if (lines.length === 1) lines.push(tp(to, 2) + '1');
+  if (!await exec('TB ' + lines.length)) return false;
+  const r = await runStream(lines, { shouldStop: () => state.moveStop }).catch(e => ({ ok: false, err: e.message }));
+  if (!r.ok) { showCmdError('Lệnh bị từ chối: ' + (r.err || '')); return false; }
+  if (!state.moveStop && !await exec('TR', pl.ms + 30000)) return false;
+  // TR bi dung bang S khong bao loi, nen phai kiem tra co nay
+  if (state.moveStop) { showCmdError('Đã dừng khẩn cấp.'); return false; }
   return true;
 }
 function onFkPct() {
@@ -1401,7 +1586,8 @@ function jtLoad() {
   jtLim = JOINTS.map((_, i) => {
     const d = jtDefault(i), s = Array.isArray(a) ? a[i] : null;
     return {
-      vmax: s && ok(s.vmax, 0.1, d.vmax) ? s.vmax : d.vmax,
+      // 1000 / PULSE_PER_DEG: mac dinh cua ban cu (1 ms/xung) tung duoc luu thanh so, khong phai muc nguoi dung chon
+      vmax: s && ok(s.vmax, 0.1, d.vmax) && Math.abs(s.vmax - 1000 / PULSE_PER_DEG[i]) > 1e-9 ? s.vmax : d.vmax,
       amax: s && ok(s.amax, 0, 1000) ? s.amax : 0,
       dmax: s && ok(s.dmax, 0, 1000) ? s.dmax : 0,
     };
@@ -1450,7 +1636,7 @@ function jtUpdate() {
   $('jtErr').textContent = ok ? '' : `Tốc độ từ 0,1 đến ${fmt(d.vmax, 1)} °/s; tăng và giảm tốc từ 0 đến 1000 °/s².`;
   $('btnJtSave').disabled = !ok;
   if (!ok) { $('jtInfo').textContent = ''; return; }
-  $('jtInfo').textContent = `Lên tới tốc độ này: ${a > 0 ? fmt(v / a, 2) + ' s' : 'không giới hạn'}. Dừng từ tốc độ này: ${dd > 0 ? fmt(v / dd, 2) + ' s' : 'không giới hạn'}.`;
+  $('jtInfo').textContent = `Lên tới tốc độ này: ${a > 0 ? fmt(v / a, 2) + ' s' : 'theo mức của firmware'}. Dừng từ tốc độ này: ${dd > 0 ? fmt(v / dd, 2) + ' s' : 'theo mức của firmware'}.`;
 }
 function jtSave() {
   if (jtIdx === null || $('btnJtSave').disabled) return;
@@ -1458,7 +1644,7 @@ function jtSave() {
   let v = parseFloat($('jtV').value);
   if (Math.abs(v - d.vmax) < 0.01) v = d.vmax; // o nhap lam tron: giu dung toc do J
   const next = jtLim.map((l, k) => (k === i ? { vmax: v, amax: parseFloat($('jtA').value), dmax: parseFloat($('jtD').value) } : l));
-  try { localStorage.setItem(JT_KEY, JSON.stringify(next)); }
+  try { localStorage.setItem(JT_KEY, JSON.stringify(next.map((l, k) => ({ ...l, vmax: l.vmax === jtDefault(k).vmax ? null : l.vmax })))); }
   catch (e) { $('jtErr').textContent = 'Trình duyệt không cho lưu: ' + e.message; return; }
   jtLim = next;
   jtClose();
@@ -1655,7 +1841,9 @@ function drawWsMarkers() {
   }
 }
 
-const STEP_MS = 1;
+// Gia tri khi chua ket noi, nen giu khop config.h. Khi ket noi, lenh INFO thay bang gia tri that cua firmware.
+let STEP_MS = 0.5;          // ms moi xung = 2 * STEP_HALF_PERIOD_US / 1000
+let FW_ACCEL_PPS2 = 2000;   // MOVE_ACCEL_PPS2 (xung/s^2 cua khop dan dau)
 const CMD_MS = 0;
 const TJ_MAX_JUMP = 30;
 const PULSE_PER_DEG = JOINTS.map(j => 200 * 4 * j.ratio / 360);
@@ -1732,25 +1920,68 @@ function moveMs(qa, qb) {
 }
 const maxDq = (a, b) => Math.max(...a.map((v, i) => Math.abs(v - b[i])));
 
+// ===== CACHE NGHIEM IK CHO QUY HOACH =====
+// Tap nghiem (solveAllFromR) va viec nghiem co dat dung dau cong tac khong (FK) khong phu thuoc goc xuat phat.
+// Goc xuat phat chi quyet dinh ban sao +-360 do (pickInLimits) va nghiem nao gan nhat.
+// Mau co nghiem ky di (q5 = 0) thi goc q4 lay tu goc xuat phat, khi do dung listSolutions day du.
+function sampleIK(P, R) {
+  const e = solveAllFromR(P, R, [0, 0, 0, 0, 0, 0]);
+  if (e.status !== 'OK') return { status: e.status };
+  if (e.cands.some(c => c[4] === 0)) return { status: 'OK', singular: true }; // nhanh ky di: q5 gan cung bang 0
+  return {
+    status: 'OK',
+    cs: e.cands.map(c => {
+      const F = fk(c); // FK khong doi khi cong them boi 360 do nen tinh tren goc tho
+      let dR = 0;
+      for (let i = 0; i < 3; i++) for (let j = 0; j < 3; j++) dR = Math.max(dR, Math.abs(F.R[i][j] - R[i][j]));
+      const dp = Math.hypot(F.p[0] - P[0], F.p[1] - P[1], F.p[2] - P[2]);
+      return { c, good: dp <= 0.05 && dR <= 1e-3 };
+    }),
+  };
+}
+// Hang nghiem giong listSolutions(...).rows, tinh tu cache ma khong goi FK lai
+function rowsFor(S, qRef) {
+  return S.cs.map(({ c, good }) => {
+    let inlim = true;
+    const q = c.map((v, i) => {
+      const r = pickInLimits(i, v, qRef[i]);
+      if (r.ok) return r.v;
+      inlim = false;
+      return wrap180(v);
+    });
+    return { q, inlim, ok: inlim && good };
+  });
+}
+function rowsAt(S, P, R, qRef) {
+  return S.singular ? listSolutions(P, R, qRef).rows : rowsFor(S, qRef);
+}
+
 function planTrajectory(cfg, qCur) {
   const pts = sampleTrajectory(cfg);
   const Rs = pts.map(s => rpyToR(...s.rpy));
   const at = k => `t = ${fmt(pts[k].t, 2)} s, điểm (${pts[k].P.map(v => fmt(v, 1)).join(', ')})`;
 
+  // IK cua moi mau tinh 1 lan, dung lai cho moi goc xuat phat va cho cac vong lap sau (duong di giong het)
+  const S = [], per = (pts.length - 1) / cfg.laps;
   for (let k = 0; k < pts.length; k++) {
-    const e = listSolutions(pts[k].P, Rs[k], qCur);
-    if (e.status !== 'OK') return { ok: false, pts, err: `${IK_MSG[e.status]} Tại ${at(k)}.` };
-    if (!e.rows.some(r => r.ok)) return { ok: false, pts, err: `Mọi nghiệm đều vượt giới hạn khớp tại ${at(k)}.` };
+    S[k] = k > per ? S[k - per] : sampleIK(pts[k].P, Rs[k]);
+    if (S[k].status !== 'OK') return { ok: false, pts, err: `${IK_MSG[S[k].status]} Tại ${at(k)}.` };
+    if (!rowsAt(S[k], pts[k].P, Rs[k], qCur).some(r => r.ok)) return { ok: false, pts, err: `Mọi nghiệm đều vượt giới hạn khớp tại ${at(k)}.` };
   }
 
   let best = null, far = { k: -1, err: '' };
-  for (const start of listSolutions(pts[0].P, Rs[0], qCur).rows.filter(r => r.ok)) {
+  for (const start of rowsAt(S[0], pts[0].P, Rs[0], qCur).filter(r => r.ok)) {
     const qs = [start.q];
     let err = null;
     for (let k = 1; k < pts.length; k++) {
       const prev = qs[k - 1];
-      const near = listSolutions(pts[k].P, Rs[k], prev).rows.filter(r => r.ok)
+      const near = rowsAt(S[k], pts[k].P, Rs[k], prev).filter(r => r.ok)
         .sort((a, b) => maxDq(a.q, prev) - maxDq(b.q, prev))[0];
+      if (!near) {
+        err = `Không có nghiệm nào tại ${at(k)} khi xuất phát từ nhánh này.`;
+        if (k > far.k) far = { k, err };
+        break;
+      }
       const jump = maxDq(near.q, prev);
       if (jump > TJ_MAX_JUMP) {
         const j = near.q.findIndex((v, i) => Math.abs(v - prev[i]) === jump);
@@ -1879,7 +2110,9 @@ function calcTraj() {
   if (state.trajRun) return;
   const cfg = tjConfig();
   state.trajCursor = -1;
+  const t0 = performance.now();
   state.traj = cfg.err ? null : planTrajectory(cfg, currentAngles());
+  if (!cfg.err) console.info(`[quy hoach] planTrajectory: ${(performance.now() - t0).toFixed(1)} ms`);
   const T = state.traj;
   if (cfg.err) tjMessage('err', cfg.err);
   else if (!T.ok) tjMessage('err', 'Không chạy được quỹ đạo này. ' + T.err);
@@ -2020,7 +2253,8 @@ function sgGenerate() {
   const r = (a, b) => Math.round(a + (b - a) * rnd());
   const type = $('tjType').value, shapes = SG_SHAPES[type], items = [];
   let err = '';
-  const end = performance.now() + 4000; // cai dat nang (nhieu vong, nhieu diem mau): khong treo trang
+  const t0 = performance.now();
+  const end = t0 + 4000; // cai dat nang (nhieu vong, nhieu diem mau): khong treo trang
   // Vong dau moi dang mot mau; dang nao khong ra thi vong sau lay bu dang khac
   for (let k = 0; items.length < SG_N && k < 3 * SG_N && performance.now() < end; k++) {
     let found = null;
@@ -2036,6 +2270,7 @@ function sgGenerate() {
     if (found && found.ev.cfgErr) err = found.ev.cfgErr;
     if (found && found.ev.ok) items.push(found);
   }
+  console.info(`[quy hoach] sgGenerate: ${(performance.now() - t0).toFixed(0)} ms, ${items.length} mau`);
   return { type, items, sel: -1, err: items.length ? '' : err };
 }
 // Tim mau lam trang ban toi vai giay, nut DUNG KHAN CAP se cham: khong tinh khi robot dang chuyen dong
@@ -2158,7 +2393,7 @@ async function simTraj() {
   }
   tjEnd();
 }
-const fmtQ = q => q.map(v => fmt(v, 2)).join(' ');
+const fmtQ = q => q.map(v => +fmt(v, 2)).join(' '); // bo so 0 thua: dong ngan hon, nap nhanh hon
 async function runTraj() {
   const T = state.traj;
   if (!writer) { tjMessage('err', 'Chưa kết nối cổng COM.'); return; }
@@ -2167,32 +2402,44 @@ async function runTraj() {
   if (!confirm('Robot sẽ đi tới điểm đầu rồi chạy hết quỹ đạo. Vùng quanh tay robot đã trống chưa?')) return;
 
   tjBegin('robot');
-  state.trajPhase = 'load';
   const n = T.qs.length - 1;
   const total = T.pts[T.pts.length - 1].t * 1000;
-  let err = null;
+  const t0 = performance.now();
+  const sec = () => fmt((performance.now() - t0) / 1000, 2) + ' s';
+  let err = null, loadS = '';
+  const send = async (line, ms) => {
+    const r = await runCmd(line, ms);
+    if (!r.ok && !state.trajStop) throw new Error(r.err || line.split(' ')[0] + ' bị từ chối');
+  };
   try {
-    let r = await runCmd('J ' + fmtQ(T.qs[0]), 120000);
-    if (!r.ok) throw new Error(r.err || 'J bị từ chối');
-    r = await runCmd('TB ' + n);
-    if (!r.ok) throw new Error(r.err || 'TB bị từ chối');
-    for (let k = 1; k <= n && !state.trajStop; k++) {
-      const dt = (T.pts[k].t - T.pts[k - 1].t) * 1000;
-      r = await runCmd(`TP ${fmtQ(T.qs[k])} ${fmt(dt, 1)}`);
-      if (!r.ok) throw new Error(r.err || 'TP bị từ chối');
-      tjMessage('', `Đang nạp điểm ${k}/${n}…`);
+    // Nap het diem truoc, roi moi di toi diem dau: loi nap thi robot chua chay, va toi diem dau la chay tiep ngay
+    state.trajPhase = 'load';
+    await send('TB ' + n);
+    const lines = [];
+    for (let k = 1; k <= n; k++) lines.push(`TP ${fmtQ(T.qs[k])} ${+fmt((T.pts[k].t - T.pts[k - 1].t) * 1000, 1)}`);
+    const r = await runStream(lines, {
+      shouldStop: () => state.trajStop,
+      onProgress: k => { if (k % 10 === 0) tjMessage('', `Đang nạp điểm ${k}/${n}…`); },
+    });
+    if (!r.ok && !state.trajStop) throw new Error(r.err || 'TP bị từ chối');
+    loadS = sec();
+    console.info(`[chay] nap ${n} diem: ${loadS}`);
+    if (!state.trajStop) {
+      state.trajPhase = 'run'; // tu day nut Dung phai gui S
+      tjMessage('', 'Robot đang đi tới điểm đầu…');
+      await send(moveLine(T.qs[0], MV_DEFAULT, 100) || 'J ' + fmtQ(T.qs[0]), moveTimeout(T.qs[0], MV_DEFAULT, 100));
+      console.info(`[chay] toi diem dau: ${sec()}`);
     }
     if (!state.trajStop) {
-      state.trajPhase = 'run';
       tjMessage('', 'Robot đang chạy quỹ đạo…');
-      r = await runCmd('TR', total + T.ms + 30000);
-      if (!r.ok) throw new Error(r.err || 'TR bị từ chối');
+      await send('TR', total + T.ms + 30000);
+      console.info(`[chay] xong: ${sec()}`);
     }
   } catch (e) { err = e.message; }
   state.trajPhase = null;
   if (err) tjMessage('err', 'Lỗi: ' + err + '. Robot có thể đã dừng giữa chừng; xem nhật ký.');
-  else if (state.trajStop) tjMessage('', 'Đã dừng. Robot dừng ngay sau xung hiện tại. Đọc P để kiểm tra vị trí trước khi chạy tiếp.');
-  else tjMessage('ok', `Đã chạy xong ${T.qs.length} điểm, khoảng ${fmt(total / 1000, 1)} s.`);
+  else if (state.trajStop) tjMessage('', 'Đã dừng. Đọc P để kiểm tra vị trí trước khi chạy tiếp.');
+  else tjMessage('ok', `Đã chạy xong ${T.qs.length} điểm, khoảng ${fmt(total / 1000, 1)} s. Nạp xuống ESP32 mất ${loadS}.`);
   tjEnd();
 }
 function cpJointIndex() { return parseInt($('cpJoint').value, 10); }
@@ -2238,7 +2485,9 @@ function buildCp() {
 const JG_BASE_DPS = 30;
 const JG_DEADZONE = 0.15;
 const JG_SEND_MS = 50;
-const jogCap = i => Math.min(JG_BASE_DPS, 1000 / PULSE_PER_DEG[i]);
+// Che do JG chay ngay o toc do dat, khong co ramp: gioi han 1000 xung/s de dong co khong mat buoc
+const JG_MAX_PPS = 1000;
+const jogCap = i => Math.min(JG_BASE_DPS, Math.min(JG_MAX_PPS, 1000 / STEP_MS) / PULSE_PER_DEG[i]);
 
 function jogPad() {
   const pads = navigator.getGamepads ? navigator.getGamepads() : [];
@@ -2295,8 +2544,11 @@ function stopJog() {
   updateJogButtons();
   if (writer) writer.write(enc.encode('S\n')).catch(() => {});
 }
-function buildJog() {
+function jgShowCap() {
   $('jgCap').textContent = 'Ở 100 %: ' + JOINTS.map((_, i) => `K${i + 1} ${fmt(jogCap(i), 1)}°/s`).join(', ');
+}
+function buildJog() {
+  jgShowCap();
   $('btnJogStart').onclick = startJog;
   $('btnJogStop').onclick = stopJog;
   $('btnJgHelp').onclick = () => { const o = $('jgHelp').classList.toggle('open'); $('btnJgHelp').setAttribute('aria-expanded', o); };
@@ -2379,22 +2631,14 @@ $('btnTjStop').onclick = () => {
   if (state.trajPhase === 'run' && writer) writer.write(enc.encode('S\n')).catch(() => {});
 };
 $('btnRead').onclick = () => exec('P');
+$('btnLink').onclick = linkTest;
 $('btnLock').onclick = () => exec('L');
 $('btnUnlock').onclick = () => exec('U');
 $('btnZero').onclick = () => { if (confirm('Đặt vị trí hiện tại của tay robot làm góc 0 (cả 6 khớp)?')) exec('Z'); };
-</script>
-<script type="importmap">
-{ "imports": {
-    "three": "https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js",
-    "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/"
-} }
-</script>
-<script type="module">
-import * as THREE from 'three';
-import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
-import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 
-const hmi = document.getElementById('hmi');
+// ===== KHUNG MAN HINH, CHUYEN TRANG, DUNG KHAN CAP =====
+// Khong duoc dat trong module 3D ben duoi: module do can tai three.js tu internet, mat mang la ca khoi khong chay
+const hmi = $('hmi');
 function fitHmi() {
   const s = Math.min(innerWidth / 1920, innerHeight / 1080);
   const dx = (innerWidth - 1920 * s) / 2, dy = (innerHeight - 1080 * s) / 2;
@@ -2409,7 +2653,7 @@ function showScreen(id) {
 }
 document.querySelectorAll('[data-go]').forEach(b => b.addEventListener('click', () => showScreen(b.dataset.go)));
 
-document.getElementById('btnEstop').addEventListener('click', () => {
+$('btnEstop').addEventListener('click', () => {
   state.trajStop = true;
   state.moveStop = true;
   state.seqStop = true;
@@ -2421,6 +2665,21 @@ document.getElementById('btnEstop').addEventListener('click', () => {
     log('--- DỪNG KHẨN CẤP: chưa kết nối, chỉ dừng mô phỏng\n');
   }
 });
+// Su kien load chi den sau khi module 3D da chay hoac da tai loi
+addEventListener('load', () => {
+  if (!window.update3D) $('glbStatus').textContent = 'Không tải được thư viện 3D (cần internet). Các phần điều khiển khác vẫn dùng được.';
+});
+</script>
+<script type="importmap">
+{ "imports": {
+    "three": "https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js",
+    "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/"
+} }
+</script>
+<script type="module">
+import * as THREE from 'three';
+import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 
 // Ten node trong GLB lech mot bac: 'J2' la khau 1 (quay theo khop 1), ..., 'orbit J6' la khau 5
 const GLB_SLOT = { 'Base': 0, 'J2': 1, 'J3': 2, 'J4': 3, 'J5': 4, 'orbit J6': 5, 'orbit_J6': 5 };
@@ -2457,12 +2716,6 @@ function resize() {
   camera.updateProjectionMatrix();
 }
 new ResizeObserver(resize).observe(holder);
-
-const toM4 = T => new THREE.Matrix4().set(
-  T[0][0], T[0][1], T[0][2], T[0][3],
-  T[1][0], T[1][1], T[1][2], T[1][3],
-  T[2][0], T[2][1], T[2][2], T[2][3],
-  T[3][0], T[3][1], T[3][2], T[3][3]);
 
 const slots = Array.from({ length: 7 }, () => {
   const g = new THREE.Group();
