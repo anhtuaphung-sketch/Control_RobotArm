@@ -30,6 +30,13 @@ void getJointAnglesDeg(double qDeg[NUM_MOTORS]);
 // Tra ve false neu driver dang mo khoa
 bool moveToJointAnglesDeg(const double qDeg[NUM_MOTORS]);
 
+// Nhu tren nhung tu chon toc do dinh (xung/s) va tang / giam toc (xung/s^2) cua khop chay dai nhat.
+// Gia tri vuot toc do / gia toc toi da trong config.h (hoac <= 0) thi lay muc toi da do.
+bool moveToJointAnglesDeg(const double qDeg[NUM_MOTORS], float vMaxPps, float accPps2, float decPps2);
+
+// Lan quay gan nhat co bi dung bang lenh S giua chung khong
+bool lastMoveAborted();
+
 // Chay quy dao lien tuc: qDeg[k] = goc diem k (do), dtMs[k] = thoi gian doan tu diem k-1 toi k (ms).
 // Khong dung giua cac diem. Tra ve true neu chay het; false neu bi dung bang lenh S
 // hoac chua khoa driver. donePts = so diem da toi.

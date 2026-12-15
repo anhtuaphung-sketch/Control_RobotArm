@@ -16,7 +16,21 @@
 
 // Nua chu ky xung STEP (us): nho hon = quay nhanh hon
 // Ca 6 khop di chuyen dong thoi, moi vong lap = 2 * STEP_HALF_PERIOD_US
-#define STEP_HALF_PERIOD_US 500
+#define STEP_HALF_PERIOD_US 200
+
+// Gia toc hinh thang cho lenh J / M / IK / PP (xung/s^2 cua khop chay dai nhat).
+// Tang toc tu 0 den toc do toi da mat (1e6 / (2*STEP_HALF_PERIOD_US)) xung/s.
+// 0 = khong ramp. Ramp khong ap dung cho TR / JG.
+#define MOVE_ACCEL_PPS2 2000.0f
+
+// Toc do cong COM. Giao dien tu do 921600 roi 115200, nen doi o day khong phai sua HTML.
+// Neu duong truyen loi (cap dai / kem): dat lai 115200, va doi monitor_speed trong platformio.ini theo.
+#define SERIAL_BAUD 921600
+
+// Bo dem nhan serial (byte) va so dong TP giao dien duoc gui truoc ma chua can tra loi (bao qua lenh INFO).
+// 1 dong TP dai toi da khoang 65 byte, nen TP_WINDOW * 65 phai nho hon nhieu so voi SERIAL_RX_BYTES.
+#define SERIAL_RX_BYTES 2048
+#define TP_WINDOW 16
 
 // Cau hinh rieng cua mot khop
 struct JointConfig
