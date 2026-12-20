@@ -129,6 +129,18 @@
   .ed-mv .ed-f label { width:92px; }
   .sv-info { cursor:pointer; }
   .sv-info:hover div:first-child, tr.editing .sv-info div:first-child { color:var(--accent); }
+  /* Nut banh rang + cua so nho chinh chieu ve HOME (trong khung Dieu khien chung) */
+  #ctlSec { position:relative; }
+  .gear { position:absolute; right:12px; top:10px; min-height:34px; width:34px; padding:0; border-radius:50%; font-size:20px; line-height:1; }
+  .gear.on { background:var(--accent); border-color:var(--accent); color:#04121f; }
+  #hdPop { display:none; position:absolute; right:12px; top:50px; z-index:6; width:400px; padding:12px 14px;
+           background:var(--panel); border:1px solid var(--accent); border-radius:10px; box-shadow:0 10px 40px rgba(0,0,0,.6); }
+  #hdPop.open { display:block; }
+  #hdPop h3 { margin:0 0 4px; font-size:16px; color:#fff; font-weight:600; }
+  #hdRow { display:grid; grid-template-columns:repeat(5, 1fr); gap:8px; margin-top:8px; }
+  #hdRow div { display:flex; flex-direction:column; align-items:center; gap:4px; }
+  #hdRow label { color:var(--muted); font-size:14px; }
+  #hdRow select { width:64px; text-align:center; }
   details.bu { margin-top:12px; border-top:1px solid var(--line); padding-top:10px; }
   details.bu summary { cursor:pointer; font-weight:600; color:var(--muted); margin-bottom:8px; }
 </style>
@@ -211,8 +223,18 @@
       <button id="btnPvCancel">Hủy xem trước</button>
     </div>
   </section>
-          <section>
+          <section id="ctlSec">
     <h2>Điều khiển chung</h2>
+    <button id="btnHdGear" class="gear" title="Chỉnh chiều về HOME của từng khớp">⚙</button>
+    <div id="hdPop">
+      <h3>Chiều về HOME</h3>
+      <p class="hint" style="margin:0">Chiều mỗi khớp quay để tìm nam châm. + = góc khớp tăng, − = góc khớp giảm. Đổi chiều để tránh vật cản. Tự lưu khi chọn.</p>
+      <div id="hdRow"></div>
+      <div class="btns">
+        <button id="btnHdDefault" class="small">Mặc định</button>
+        <button id="btnHdClose" class="small primary">Đóng</button>
+      </div>
+    </div>
     <div class="btns">
       <button id="btnRead">Đọc P (góc + vị trí)</button>
       <button id="btnLock">Khóa (L)</button>
@@ -220,9 +242,6 @@
       <button id="btnHomeHall" title="Khớp 1..5 tìm cảm biến Hall, đặt góc 0 tại tâm nam châm. Khớp 6 giữ nguyên">Về HOME (cảm biến)</button>
       <button id="btnZero" class="danger">Đặt góc 0 (Z)</button>
       <button id="btnLink" title="Gửi 3000 dòng dữ liệu thử xuống ESP32. Robot không chạy">Kiểm tra đường truyền</button>
-    </div>
-    <div class="row" id="hdRow" title="Chiều mỗi khớp quay để đi tìm nam châm khi về HOME. + = góc khớp tăng, − = góc khớp giảm. Đổi chiều để tránh vật cản">
-      <label>Chiều về HOME</label>
     </div>
     <p class="wsleg" id="lkMsg"></p>
     <div class="readout" id="fwReadout">
@@ -2714,18 +2733,36 @@ function hdLoad() {
   return HOME_DIR_DEFAULT.slice();
 }
 const homeDir = hdLoad();
-HOME_DIR_DEFAULT.forEach((_, i) => {
+function hdSave() {
+  try { localStorage.setItem(HD_KEY, JSON.stringify(homeDir)); } catch (e) {}
+}
+const hdSel = HOME_DIR_DEFAULT.map((_, i) => {
+  const box = document.createElement('div');
   const lb = document.createElement('label');
-  lb.textContent = 'K' + (i + 1);
+  lb.textContent = 'Khớp ' + (i + 1);
   const sel = document.createElement('select');
   sel.innerHTML = '<option value="1">+</option><option value="-1">−</option>';
   sel.value = String(homeDir[i]);
-  sel.onchange = () => {
-    homeDir[i] = +sel.value;
-    try { localStorage.setItem(HD_KEY, JSON.stringify(homeDir)); } catch (e) {}
-  };
-  $('hdRow').append(lb, sel);
+  sel.onchange = () => { homeDir[i] = +sel.value; hdSave(); };
+  box.append(lb, sel);
+  $('hdRow').append(box);
+  return sel;
 });
+// Cua so nho chinh chieu ve HOME: mo / dong bang nut banh rang, nut Dong, phim Esc hoac bam ra ngoai
+function hdShow(open) {
+  $('hdPop').classList.toggle('open', open);
+  $('btnHdGear').classList.toggle('on', open);
+}
+$('btnHdGear').onclick = () => hdShow(!$('hdPop').classList.contains('open'));
+$('btnHdClose').onclick = () => hdShow(false);
+$('btnHdDefault').onclick = () => {
+  HOME_DIR_DEFAULT.forEach((d, i) => { homeDir[i] = d; hdSel[i].value = String(d); });
+  hdSave();
+};
+document.addEventListener('mousedown', e => {
+  if ($('hdPop').classList.contains('open') && !$('hdPop').contains(e.target) && e.target !== $('btnHdGear')) hdShow(false);
+});
+document.addEventListener('keydown', e => { if (e.key === 'Escape') hdShow(false); });
 $('btnHomeHall').onclick = async () => {
   const dirTxt = homeDir.map((d, i) => `K${i + 1}${d > 0 ? '+' : '−'}`).join('  ');
   if (!confirm('Về HOME bằng cảm biến Hall?\nChiều tìm: ' + dirTxt + '\nKhớp 1..5 sẽ lần lượt quay tìm nam châm (khớp 6 giữ nguyên). Giữ tay robot không vướng. Bấm DỪNG KHẨN CẤP nếu cần.')) return;
