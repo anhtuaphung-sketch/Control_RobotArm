@@ -10,23 +10,26 @@
 // Lenh (khong phan biet hoa thuong):
 // IK x y z [ax ay az] = di den (x,y,z) mm; (ax,ay,az) = huong truc z6 (mac dinh 0 0 -1)
 // J q1 q2 q3 q4 q5 q6 = quay ca 6 khop den goc tuyet doi (do), vd: J 0 -30 90 0 45 0
-// JV v acc dec q1..q6 = nhu J, chon toc do dinh (xung/s) va tang / giam toc (xung/s^2) cua khop chay dai nhat
+// JV v acc dec q1..q6 = nhu J, chon toc do dinh (xung/s) va gia toc dinh tang / giam toc (xung/s^2)
+//                       cua khop chay dai nhat. J / JV / M / IK / PP chay theo S-curve (xem config.h)
 // INFO                = in thong so de giao dien tu dong bo (khong quay)
 // M<1-6> <do>         = quay mot khop tuong doi (co dau), vd: M3 15, M5 -10
 // P                   = in goc khop va vi tri/huong dau cong tac (khong quay)
 // Z                   = dat vi tri hien tai lam goc 0 (khong quay)
+// HOME [d1..d5]       = ve HOME: khop 1..5 tim cam bien Hall tuan tu, khop 6 khong co cam bien (can driver khoa)
+//                       d = chieu tim cua tung khop (1 / -1), khong nhap = HOME_DIR trong config.h
 // L                   = LOCK (khoa ca 6 khop, ENA chung)
 // U                   = UNLOCK (mo khoa ca 6 khop, ENA chung)
 // TB n                = bat dau nhan n diem quy dao (2..300)
 // TP q1..q6 dt        = them 1 diem; dt (ms) = thoi gian doan tu diem truoc toi diem nay
 // TR                  = chay ca quy dao lien tuc (khong dung giua cac diem)
-// S                   = DUNG KHAN CAP khi dang chay J / M / IK / TR; thoat che do tay cam
-// JG                  = vao che do tay cam (chay theo van toc, dieu khien boi V)
+// S                   = DUNG KHAN CAP khi dang chay J / M / IK / TR; thoat ngay che do tay cam
+// JG                  = vao che do tay cam (chay theo van toc, dieu khien boi V, gia toc S-curve)
+// X                   = trong che do tay cam: giam toc ve 0 roi thoat
 // V v1 .. v6          = van toc 6 khop (deg/s, co dau), chi trong che do JG; mat V 300 ms thi dung
 // PA / PB [x y z [ax ay az]] = luu diem gap A / tha B (khong nhap = vi tri hien tai)
 // PH mm               = chieu cao nang tren diem A/B (10..300 mm, mac dinh 50)
 // PP [dwell_ms]       = chay A -> tren A -> tren B -> B voi dung tai A va B (mac dinh 300 ms)
-//
 // Luu y: khi cap nguon, he thong coi tay robot dang o goc 0 ca 6 khop.
 // Khong co encoder nen neu tay bi dich chuyen thi dung Z de dat lai goc 0.
 //
@@ -208,8 +211,16 @@ static void cmdMoveProfile(const String &args)
 // INFO: thong so ma giao dien can de khop voi firmware (khong quay). Giu nguyen ten cac truong
 static void cmdInfo()
 {
-    Serial.printf("INFO: cua_so=%d jv=1 nua_chu_ky_us=%d gia_toc=%.0f ck=1 baud=%d\n",
-                  TP_WINDOW, (int)STEP_HALF_PERIOD_US, (double)MOVE_ACCEL_PPS2, (int)SERIAL_BAUD);
+    // giat = jerk (xung/s^3, 0 = hinh thang); v<i> / a<i> = gioi han rieng cua khop i (do/s, do/s^2, 0 = khong co).
+    // Giao dien chi doc so nguyen (ten=so) nen in khong co phan thap phan.
+    Serial.printf("INFO: cua_so=%d jv=1 nua_chu_ky_us=%d gia_toc=%.0f giat=%.0f ck=1 baud=%d",
+                  TP_WINDOW, (int)STEP_HALF_PERIOD_US, (double)MOVE_ACCEL_PPS2, (double)MOVE_JERK_PPS3,
+                  (int)SERIAL_BAUD);
+    for (int i = 0; i < NUM_MOTORS; i++)
+    {
+        Serial.printf(" v%d=%.0f a%d=%.0f", i + 1, JOINTS[i].vMaxDps, i + 1, JOINTS[i].aMaxDps2);
+    }
+    Serial.println();
 }
 
 // M<n> <do>: quay mot khop tuong doi
@@ -578,6 +589,41 @@ static void cmdLift(const String &args)
     Serial.printf("PH ok: nang %.0f mm\n", liftMm);
 }
 
+// HOME [d1 .. d5]: khong nhap = chieu HOME_DIR trong config.h; nhap thi du HALL_COUNT so, moi so la 1 hoac -1
+static void cmdHome(const String &args)
+{
+    int dir[HALL_COUNT];
+    for (int i = 0; i < HALL_COUNT; i++)
+    {
+        dir[i] = HOME_DIR[i];
+    }
+
+    double v[HALL_COUNT];
+    int n = parseNumbers(args, v, HALL_COUNT);
+    if (n != 0)
+    {
+        if (n != HALL_COUNT)
+        {
+            Serial.printf("Huy lenh HOME: can dung %d so chieu (1 hoac -1), vd: HOME 1 1 1 -1 -1\n", HALL_COUNT);
+            return;
+        }
+        for (int i = 0; i < HALL_COUNT; i++)
+        {
+            if (v[i] != 1.0 && v[i] != -1.0)
+            {
+                Serial.printf("Huy lenh HOME: chieu khop %d phai la 1 hoac -1\n", i + 1);
+                return;
+            }
+            dir[i] = (v[i] > 0) ? 1 : -1;
+        }
+    }
+
+    if (homeAllJoints(dir))
+    {
+        printPose();
+    }
+}
+
 // Dung cho ms, van nhan S: tra ve true neu co S
 static bool dwellOrStop(unsigned long ms)
 {
@@ -674,6 +720,7 @@ void setup()
     Serial.println("M<1-6> <do>         : quay 1 khop tuong doi (vd: M3 15)");
     Serial.println("P                   : in goc khop + vi tri dau cong tac");
     Serial.println("Z                   : dat vi tri hien tai lam goc 0");
+    Serial.println("HOME [d1..d5]       : ve HOME khop 1..5 bang cam bien Hall (d = 1 / -1)");
     Serial.println("L / U               : khoa / mo khoa ca 6 khop");
     Serial.println("JG                  : che do tay cam (V v1..v6 deg/s, S de thoat)");
     Serial.println("PA / PB [x y z]     : luu diem gap A / tha B (khong nhap = vi tri hien tai)");
@@ -725,6 +772,10 @@ void loop()
             setZeroPose();
             Serial.println(">>> Dat goc 0 tai vi tri hien tai (ca 6 khop)");
             printPose();
+        }
+        else if (input == "HOME" || input.startsWith("HOME "))
+        {
+            cmdHome(input.substring(4));
         }
         else if (input == "J" || input.startsWith("J "))
         {

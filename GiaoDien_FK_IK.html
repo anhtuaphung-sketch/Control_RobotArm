@@ -217,8 +217,12 @@
       <button id="btnRead">Đọc P (góc + vị trí)</button>
       <button id="btnLock">Khóa (L)</button>
       <button id="btnUnlock">Mở khóa (U)</button>
+      <button id="btnHomeHall" title="Khớp 1..5 tìm cảm biến Hall, đặt góc 0 tại tâm nam châm. Khớp 6 giữ nguyên">Về HOME (cảm biến)</button>
       <button id="btnZero" class="danger">Đặt góc 0 (Z)</button>
       <button id="btnLink" title="Gửi 3000 dòng dữ liệu thử xuống ESP32. Robot không chạy">Kiểm tra đường truyền</button>
+    </div>
+    <div class="row" id="hdRow" title="Chiều mỗi khớp quay để đi tìm nam châm khi về HOME. + = góc khớp tăng, − = góc khớp giảm. Đổi chiều để tránh vật cản">
+      <label>Chiều về HOME</label>
     </div>
     <p class="wsleg" id="lkMsg"></p>
     <div class="readout" id="fwReadout">
@@ -406,7 +410,7 @@ const NUM = 6;
 const JOINTS = [
   { name: 'Khớp 1', min: -170, max: 170, ratio: 8 },
   { name: 'Khớp 2', min: -90,  max: 60,  ratio: 42 },
-  { name: 'Khớp 3', min: -60,  max: 225, ratio: 9 },
+  { name: 'Khớp 3', min: -80,  max: 225, ratio: 9, micro: 8 },
   { name: 'Khớp 4', min: -180, max: 180, ratio: 8 },
   { name: 'Khớp 5', min: -135, max: 135, ratio: 5.78 },
   { name: 'Khớp 6', min: -360, max: 360, ratio: 1 },
@@ -899,10 +903,17 @@ function applyFirmware(line) {
   if (!(f.cua_so >= 1 && f.nua_chu_ky_us > 0 && f.gia_toc >= 0)) return;
   fw = { window: f.cua_so, jv: f.jv === 1, ck: f.ck === 1 };
   const step = 2 * f.nua_chu_ky_us / 1000;
-  if (step === STEP_MS && f.gia_toc === FW_ACCEL_PPS2) return;
+  const jerk = f.giat >= 0 ? f.giat : 0; // firmware cu khong bao "giat": van toc hinh thang
+  const caps = JOINTS.map((_, i) => ({ v: f['v' + (i + 1)] || 0, a: f['a' + (i + 1)] || 0 }));
+  if (step === STEP_MS && f.gia_toc === FW_ACCEL_PPS2 && jerk === FW_JERK_PPS3 &&
+      JSON.stringify(caps) === JSON.stringify(FW_CAP)) return;
   STEP_MS = step;
   FW_ACCEL_PPS2 = f.gia_toc;
-  log(`--- Đồng bộ theo firmware: ${step} ms/xung, gia tốc ${f.gia_toc} xung/s²\n`);
+  FW_JERK_PPS3 = jerk;
+  FW_CAP = caps;
+  const capTxt = caps.map((c, i) => (c.v || c.a ? ` K${i + 1} ≤ ${c.v || '–'}°/s, ${c.a || '–'}°/s²` : '')).join('');
+  log(`--- Đồng bộ theo firmware: ${step} ms/xung, gia tốc ${f.gia_toc} xung/s², ` +
+      (jerk ? `S-curve jerk ${jerk} xung/s³` : 'hình thang') + capTxt + '\n');
   jtLoad();
   jgShowCap();
   jtRefreshPreview();
@@ -1001,6 +1012,7 @@ function onLine(line) {
     $('fwPos').textContent = state.fwPos.map(v => fmt(v, 2)).join(', ') + ' mm';
     refreshFwDiff();
   }
+  if (line.startsWith('HOME')) $('lkMsg').textContent = line; // tien trinh ve HOME tung khop
   if (line.includes('>>> LOCK')) setLocked(true);
   if (line.includes('>>> UNLOCK')) setLocked(false);
 
@@ -1066,42 +1078,92 @@ const mvValid = (k, v) => Number.isFinite(v) && v >= MV_RANGE[k][0] && v <= MV_R
 const mvOf = p => Object.fromEntries(Object.keys(MV_DEFAULT).map(k => [k, mvValid(k, p[k]) ? p[k] : MV_DEFAULT[k]]));
 const mvPct = mv => Math.max(1, fkPct() * mv.speed / 100);
 
-// Van toc hinh thang tinh theo so xung D cua khop di xa nhat. Don vi: xung, ms.
-// Quang duong ngan: giu nguyen gia toc, chi ha toc do dinh (hinh tam giac).
+// ===== S-CURVE: giong makeRamp / rampTime / planProfile trong motor.cpp. Don vi: xung, ms =====
+// Doan tang toc tu 0 len v: jerk +J (Tj), gia toc deu ap (Tm), jerk -J (Tj); J = a / thoi gian tang gia toc.
+// Firmware cu (FW_JERK_PPS3 = 0): Tj = 0, tuc hinh thang.
+function sRise() { return FW_ACCEL_PPS2 > 0 && FW_JERK_PPS3 > 0 ? FW_ACCEL_PPS2 / FW_JERK_PPS3 * 1000 : 0; } // ms
+function sRamp(v, a) {
+  const r = { v, J: 0, ap: 0, Tj: 0, Tm: 0, T: 0, D: 0, v1: 0, p1: 0, p2: 0 };
+  if (!(v > 0) || !(a > 0)) return r;
+  const rise = sRise();
+  if (rise > 0) { r.J = a / rise; r.Tj = Math.min(rise, Math.sqrt(v * rise / a)); r.ap = r.J * r.Tj; }
+  else r.ap = a;
+  r.Tm = Math.max(0, v / r.ap - r.Tj);
+  r.T = r.Tm + 2 * r.Tj;
+  r.D = v * r.T / 2;
+  r.v1 = r.J * r.Tj ** 2 / 2;
+  r.p1 = r.J * r.Tj ** 3 / 6;
+  r.p2 = r.p1 + r.v1 * r.Tm + r.ap * r.Tm ** 2 / 2;
+  return r;
+}
+function sRampPos(r, t) {
+  if (t <= 0) return 0;
+  if (t >= r.T) return r.D;
+  if (t < r.Tj) return r.J * t ** 3 / 6;
+  if (t < r.Tj + r.Tm) { const u = t - r.Tj; return r.p1 + r.v1 * u + r.ap * u * u / 2; }
+  const w = r.T - t;
+  return r.D - (r.v * w - r.J * w ** 3 / 6);
+}
+function sRampTime(r, p) {
+  if (p <= 0) return 0;
+  if (p >= r.D) return r.T;
+  if (p <= r.p1) return Math.cbrt(6 * p / r.J);
+  if (p <= r.p2) { const q = p - r.p1; return r.Tj + 2 * q / (r.v1 + Math.sqrt(r.v1 * r.v1 + 2 * r.ap * q)); }
+  const q = r.D - p;
+  let w = q / r.v;
+  for (let k = 0; k < 6; k++) w -= (r.v * w - r.J * w ** 3 / 6 - q) / (r.v - r.J * w * w / 2);
+  return r.T - Math.min(Math.max(w, 0), r.Tj);
+}
+
+// Chuyen dong toi 1 diem, tinh theo so xung D cua khop di xa nhat. Don vi: xung, ms.
+// vSet / aA / aD: toc do va gia toc dinh gui cho JV (firmware tinh lai dung profile nay).
+// Quang duong ngan: ha toc do dinh (chia doi) den khi doan tang + giam toc vua D.
 // Ban xem truoc 3D va lenh gui robot deu dung ham nay.
 function mvPlan(from, to, pct, mv) {
   const D = moveMs(from, to) / STEP_MS;
-  if (!(D > 0)) return { D: 0, v: 0, ta: 0, td: 0, sA: 0, sD: 0, ms: 0 };
-  // r[i] = xung khop i tren moi xung khop chinh. Gioi han tung khop (jtLim) doi thanh tran cho v, ta, td
+  if (!(D > 0)) return { D: 0, v: 0, vSet: 0, aA: 0, aD: 0, ta: 0, td: 0, sA: 0, sD: 0, ms: 0 };
+  // r[i] = xung khop i tren moi xung khop chinh. Gioi han tung khop (jtLim, FW_CAP) doi thanh tran cho khop chinh
   const r = JOINTS.map((_, i) => Math.abs(Math.round(to[i] * PULSE_PER_DEG[i]) - Math.round(from[i] * PULSE_PER_DEG[i])) / D);
   const lim = jtLim || JOINTS.map((_, i) => jtDefault(i));
-  let v = pct / 100 / STEP_MS, ta = mv.acc * 1000, td = mv.dec * 1000;
+  let v = pct / 100 / STEP_MS;
   JOINTS.forEach((_, i) => {
     if (!(r[i] > 0)) return;
     const ppd = PULSE_PER_DEG[i];
-    v = Math.min(v, lim[i].vmax * ppd / 1000 / r[i]);                       // deg/s -> xung/ms
+    v = Math.min(v, lim[i].vmax * ppd / 1000 / r[i]);                        // deg/s -> xung/ms
+    if (FW_CAP[i].v > 0) v = Math.min(v, FW_CAP[i].v * ppd / 1000 / r[i]);
   });
-  // Gia toc khong vuot muc cua firmware, ke ca khi o tang / giam toc = 0: khong co ramp thi dong co mat buoc
-  const tMin = FW_ACCEL_PPS2 > 0 ? v * 1e6 / FW_ACCEL_PPS2 : 0;
-  ta = Math.max(ta, tMin); td = Math.max(td, tMin);
+  // Gia toc dinh khong vuot muc cua firmware, ke ca khi o tang / giam toc = 0 (firmware cung chan nhu vay)
+  const fwA = FW_ACCEL_PPS2 > 0 ? FW_ACCEL_PPS2 / 1e6 : Infinity;            // xung/s^2 -> xung/ms^2
+  let aA = mv.acc > 0 ? Math.min(fwA, v / (mv.acc * 1000)) : fwA;
+  let aD = mv.dec > 0 ? Math.min(fwA, v / (mv.dec * 1000)) : fwA;
   JOINTS.forEach((_, i) => {
     if (!(r[i] > 0)) return;
     const ppd = PULSE_PER_DEG[i];
-    if (lim[i].amax > 0) ta = Math.max(ta, r[i] * v / (lim[i].amax * ppd / 1e6)); // deg/s^2 -> xung/ms^2
-    if (lim[i].dmax > 0) td = Math.max(td, r[i] * v / (lim[i].dmax * ppd / 1e6));
+    if (lim[i].amax > 0) aA = Math.min(aA, lim[i].amax * ppd / 1e6 / r[i]); // deg/s^2 -> xung/ms^2
+    if (lim[i].dmax > 0) aD = Math.min(aD, lim[i].dmax * ppd / 1e6 / r[i]);
+    if (FW_CAP[i].a > 0) { const c = FW_CAP[i].a * ppd / 1e6 / r[i]; aA = Math.min(aA, c); aD = Math.min(aD, c); }
   });
-  const ramp = v * (ta + td) / 2;
-  if (ramp > D) { const f = Math.sqrt(D / ramp); v *= f; ta *= f; td *= f; }
-  const sA = v * ta / 2, sD = v * td / 2;
-  return { D, v, ta, td, sA, sD, ms: ta + td + (D - sA - sD) / v };
+  if (!Number.isFinite(aA)) aA = 0;
+  if (!Number.isFinite(aD)) aD = 0;
+  let up = sRamp(v, aA), dn = sRamp(v, aD);
+  if (up.D + dn.D > D) {
+    let lo = 0, hi = v;
+    for (let k = 0; k < 50; k++) {
+      const m = (lo + hi) / 2;
+      if (sRamp(m, aA).D + sRamp(m, aD).D <= D) lo = m; else hi = m;
+    }
+    up = sRamp(lo, aA); dn = sRamp(lo, aD);
+  }
+  const Dc = Math.max(0, D - up.D - dn.D);
+  return { D, v: up.v, vSet: v, aA, aD, up, dn, ta: up.T, td: dn.T, sA: up.D, sD: dn.D, ms: up.T + Dc / up.v + dn.T };
 }
 // Phan duong da di (0..1) sau t ms
 function mvAt(pl, t) {
   if (!(pl.ms > 0) || t >= pl.ms) return 1;
   if (t <= 0) return 0;
   let s;
-  if (t < pl.ta) s = pl.v * t * t / (2 * pl.ta);
-  else if (t > pl.ms - pl.td) s = pl.D - pl.v * (pl.ms - t) ** 2 / (2 * pl.td);
+  if (t < pl.ta) s = sRampPos(pl.up, t);
+  else if (t > pl.ms - pl.td) s = pl.D - sRampPos(pl.dn, pl.ms - t);
   else s = pl.sA + pl.v * (t - pl.ta);
   return s / pl.D;
 }
@@ -1109,8 +1171,8 @@ function mvAt(pl, t) {
 function mvTime(pl, s) {
   if (s <= 0) return 0;
   if (s >= pl.D) return pl.ms;
-  if (s < pl.sA) return Math.sqrt(2 * s * pl.ta / pl.v);
-  if (s > pl.D - pl.sD) return pl.ms - Math.sqrt(2 * (pl.D - s) * pl.td / pl.v);
+  if (s < pl.sA) return sRampTime(pl.up, s);
+  if (s > pl.D - pl.sD) return pl.ms - sRampTime(pl.dn, pl.D - s);
   return pl.ta + (s - pl.sA) / pl.v;
 }
 // Chia thanh cac doan TP: doc tang / giam toc moi ben MV_RAMP_N bac, doan deu la 1 doan.
@@ -1139,8 +1201,8 @@ function moveLine(to, mv, pct) {
   if (!state.cur || !fw.jv) return null;
   const pl = mvPlan(state.cur, to, pct, mv);
   if (pl.ms === 0) return 'J ' + q;
-  const acc = t => fmt(t > 0 ? pl.v / t * 1e6 : 0, 3); // xung/ms / ms -> xung/s^2
-  return `JV ${fmt(pl.v * 1000, 2)} ${acc(pl.ta)} ${acc(pl.td)} ${q}`;
+  // Gui toc do dat (truoc khi ha cho duong ngan) va gia toc dinh: firmware tu tinh lai dung S-curve nay
+  return `JV ${fmt(pl.vSet * 1000, 2)} ${fmt(pl.aA * 1e6, 3)} ${fmt(pl.aD * 1e6, 3)} ${q}`;
 }
 const moveTimeout = (to, mv, pct) => (state.cur ? mvPlan(state.cur, to, pct, mv).ms : 0) + 60000;
 // Firmware cu: TB can it nhat 2 diem nen neu chi co 1 doan thi diem dich duoc gui hai lan.
@@ -1844,9 +1906,12 @@ function drawWsMarkers() {
 // Gia tri khi chua ket noi, nen giu khop config.h. Khi ket noi, lenh INFO thay bang gia tri that cua firmware.
 let STEP_MS = 0.5;          // ms moi xung = 2 * STEP_HALF_PERIOD_US / 1000
 let FW_ACCEL_PPS2 = 2000;   // MOVE_ACCEL_PPS2 (xung/s^2 cua khop dan dau)
+let FW_JERK_PPS3 = 8000;    // MOVE_JERK_PPS3 (xung/s^3). 0 = hinh thang (firmware cu, INFO khong co "giat")
+// Gioi han rieng cua tung khop trong firmware (vMaxDps / aMaxDps2 trong config.h, do/s va do/s^2, 0 = khong co)
+let FW_CAP = [{ v: 0, a: 0 }, { v: 0, a: 0 }, { v: 25, a: 25 }, { v: 0, a: 0 }, { v: 0, a: 0 }, { v: 0, a: 0 }];
 const CMD_MS = 0;
 const TJ_MAX_JUMP = 30;
-const PULSE_PER_DEG = JOINTS.map(j => 200 * 4 * j.ratio / 360);
+const PULSE_PER_DEG = JOINTS.map(j => 200 * (j.micro || 4) * j.ratio / 360);
 
 function quintic(u, h, pA, vA, aA, pB, vB, aB) {
   const c0 = pA, c1 = h * vA, c2 = 0.5 * h * h * aA;
@@ -2485,9 +2550,10 @@ function buildCp() {
 const JG_BASE_DPS = 30;
 const JG_DEADZONE = 0.15;
 const JG_SEND_MS = 50;
-// Che do JG chay ngay o toc do dat, khong co ramp: gioi han 1000 xung/s de dong co khong mat buoc
+// Firmware moi tang / giam toc JG theo S-curve; van giu 1000 xung/s cho chac (firmware cu nhay toc do)
 const JG_MAX_PPS = 1000;
-const jogCap = i => Math.min(JG_BASE_DPS, Math.min(JG_MAX_PPS, 1000 / STEP_MS) / PULSE_PER_DEG[i]);
+const jogCap = i => Math.min(JG_BASE_DPS, Math.min(JG_MAX_PPS, 1000 / STEP_MS) / PULSE_PER_DEG[i],
+                             FW_CAP[i].v > 0 ? FW_CAP[i].v : Infinity);
 
 function jogPad() {
   const pads = navigator.getGamepads ? navigator.getGamepads() : [];
@@ -2542,7 +2608,8 @@ function stopJog() {
   if (!state.jog) return;
   state.jogSending = false;
   updateJogButtons();
-  if (writer) writer.write(enc.encode('S\n')).catch(() => {});
+  // X: firmware giam toc ve 0 theo S-curve roi thoat (S van la dung khan cap, dung ngay)
+  if (writer) writer.write(enc.encode('X\n')).catch(() => {});
 }
 function jgShowCap() {
   $('jgCap').textContent = 'Ở 100 %: ' + JOINTS.map((_, i) => `K${i + 1} ${fmt(jogCap(i), 1)}°/s`).join(', ');
@@ -2634,6 +2701,39 @@ $('btnRead').onclick = () => exec('P');
 $('btnLink').onclick = linkTest;
 $('btnLock').onclick = () => exec('L');
 $('btnUnlock').onclick = () => exec('U');
+// HOME bang cam bien Hall: khop 2 cham (khoang 5 do/s), ca 5 khop co the mat vai phut -> cho toi da 5 phut
+const HOME_TIMEOUT_MS = 300000;
+// Chieu tim cam bien cua khop 1..5 (+1 / -1), gui kem lenh HOME. Mac dinh = HOME_DIR trong config.h
+const HOME_DIR_DEFAULT = [1, 1, 1, -1, -1];
+const HD_KEY = 'canhtay.homedir.v1';
+function hdLoad() {
+  try {
+    const d = JSON.parse(localStorage.getItem(HD_KEY));
+    if (Array.isArray(d) && d.length === HOME_DIR_DEFAULT.length && d.every(v => v === 1 || v === -1)) return d;
+  } catch (e) {}
+  return HOME_DIR_DEFAULT.slice();
+}
+const homeDir = hdLoad();
+HOME_DIR_DEFAULT.forEach((_, i) => {
+  const lb = document.createElement('label');
+  lb.textContent = 'K' + (i + 1);
+  const sel = document.createElement('select');
+  sel.innerHTML = '<option value="1">+</option><option value="-1">−</option>';
+  sel.value = String(homeDir[i]);
+  sel.onchange = () => {
+    homeDir[i] = +sel.value;
+    try { localStorage.setItem(HD_KEY, JSON.stringify(homeDir)); } catch (e) {}
+  };
+  $('hdRow').append(lb, sel);
+});
+$('btnHomeHall').onclick = async () => {
+  const dirTxt = homeDir.map((d, i) => `K${i + 1}${d > 0 ? '+' : '−'}`).join('  ');
+  if (!confirm('Về HOME bằng cảm biến Hall?\nChiều tìm: ' + dirTxt + '\nKhớp 1..5 sẽ lần lượt quay tìm nam châm (khớp 6 giữ nguyên). Giữ tay robot không vướng. Bấm DỪNG KHẨN CẤP nếu cần.')) return;
+  pvClear();
+  $('lkMsg').textContent = 'HOME: đang chạy...';
+  const ok = await exec('HOME ' + homeDir.join(' '), HOME_TIMEOUT_MS);
+  $('lkMsg').textContent = ok ? 'HOME xong: khớp 1..5 đã về góc 0 tại tâm cảm biến.' : 'HOME không hoàn thành (xem lỗi bên dưới).';
+};
 $('btnZero').onclick = () => { if (confirm('Đặt vị trí hiện tại của tay robot làm góc 0 (cả 6 khớp)?')) exec('Z'); };
 
 // ===== KHUNG MAN HINH, CHUYEN TRANG, DUNG KHAN CAP =====
