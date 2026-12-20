@@ -47,4 +47,10 @@ bool runTrajectoryDeg(double qDeg[][NUM_MOTORS], const double dtMs[], int n, int
 // Tra ve false neu driver dang mo khoa. Goc khop duoc cap nhat theo tung xung.
 bool runJogMode();
 
+// Ve HOME: khop 1..HALL_COUNT (khop 6 khong co cam bien) tuan tu: tim mep vao / ra cua vung tu,
+// ve tam vung, dat goc = 0 (6 buoc trong config.h). Tra ve true neu tat ca tim duoc.
+// Khi that bai hoac bi S: in "Huy lenh HOME: ...", khoa driver, tra ve false (lastMoveAborted() = true neu bi S).
+// homeDir[i] = chieu tim cam bien cua khop i (+1 / -1), mac dinh HOME_DIR trong config.h.
+bool homeAllJoints(const int homeDir[HALL_COUNT]);
+
 #endif
